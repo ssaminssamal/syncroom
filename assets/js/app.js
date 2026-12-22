@@ -963,7 +963,7 @@ function addApiPreset(preset) {
   cloudQueuePush();
   renderSquad(); updateChatHeader(); renderSidebar();
   if (!activeRoom().messages.length) renderMessages(false);
-  if (live) toast(`${name}${josa(name, '을를')} 스쿼드에 합류시켰어요 — 채팅방에서 @${name}으로 불러 보세요`);
+  if (live) toast(`${josa(name, '을를')} 스쿼드에 합류시켰어요 — 채팅방에서 @${name}으로 불러 보세요`);
   else {
     guideTab = preset.provider; saveGuideTab(guideTab);
     toast(`${name} 합류 완료! ${prov.short} 무료 키를 연결하면 실제 AI로 답해요 (지금은 데모로 답해요)`);
@@ -1114,7 +1114,7 @@ function openSummonCardModal({ bot, prompt, preset, copied }) {
     if (st !== before) {
       summonCtx.state = st;
       summonCtx.message = '';
-      if (st === 'connected') toast(`연결됐어요! ${b.name}${josa(b.name, '이가')} 들어왔어요`);
+      if (st === 'connected') toast(`연결됐어요! ${josa(b.name, '이가')} 들어왔어요`);
       renderSummonStatus();
     }
   }, 4000);
@@ -1126,7 +1126,7 @@ function renderSummonStatus() {
   const { bot } = summonCtx;
   const st = summonCtx.state || 'waiting';
   const msg = summonCtx.message || (
-    st === 'connected' ? `연결됐어요! ${bot.name}${josa(bot.name, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(bot.last_seen_at || bot.last_reply_at)})`
+    st === 'connected' ? `연결됐어요! ${josa(bot.name, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(bot.last_seen_at || bot.last_reply_at)})`
       : st === 'revoked' || st === 'invalid' ? '연결이 끊겼어요. 새 소환 문구를 만들어 다시 붙여넣어 주세요.'
         : '연결을 기다리는 중이에요. 보통 1분 안에 연결돼요.'
   );
@@ -1151,9 +1151,9 @@ async function checkBotFlow(botId, { fromModal = false } = {}) {
     const b = extBots.find(x => x.id === botId);
     const st = b ? botState(b) : 'unknown';
     const nm = b?.name || '외부 AI';
-    const msg = st === 'connected' ? `연결됐어요! ${nm}${josa(nm, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(b.last_seen_at || b.last_reply_at)})`
+    const msg = st === 'connected' ? `연결됐어요! ${josa(nm, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(b.last_seen_at || b.last_reply_at)})`
       : st === 'revoked' ? '연결이 끊겼어요. 새 소환 문구를 만들어 다시 붙여넣어 주세요.'
-        : `이 열쇠는 한 번만 보여서 상태를 새로고침했어요. 아직 ${nm}${josa(nm, '이가')} 첫 확인 전이에요.`;
+        : `이 열쇠는 한 번만 보여서 상태를 새로고침했어요. 아직 ${josa(nm, '이가')} 첫 확인 전이에요.`;
     apply({ state: st, message: msg });
     if (!fromModal) toast(msg);
     return;
@@ -1174,8 +1174,8 @@ async function checkBotFlow(botId, { fromModal = false } = {}) {
   const b = extBots.find(x => x.id === botId);
   const name = r.data?.bot?.name || b?.name || ctx?.bot?.name || '외부 AI';
   const st = b && (b.last_seen_at || b.last_reply_at) ? 'connected' : 'waiting';
-  const msg = st === 'connected' ? `연결됐어요! ${name}${josa(name, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(b.last_seen_at || b.last_reply_at)})`
-    : `열쇠는 유효해요. 아직 ${name}${josa(name, '이가')} 첫 확인 전이에요. 연결을 기다리는 중이에요. 보통 1분 안에 연결돼요.`;
+  const msg = st === 'connected' ? `연결됐어요! ${josa(name, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(b.last_seen_at || b.last_reply_at)})`
+    : `열쇠는 유효해요. 아직 ${josa(name, '이가')} 첫 확인 전이에요. 연결을 기다리는 중이에요. 보통 1분 안에 연결돼요.`;
   if (ctx) ctx.bot = { ...ctx.bot, ...(b || {}), name };
   apply({ state: st, message: msg });
   if (!fromModal) toast(msg);
