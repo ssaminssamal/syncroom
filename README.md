@@ -20,14 +20,24 @@
 - 🌗 다크 모드 기본 + 라이트 모드 토글, 모바일 하단 탭바 · 데스크톱 사이드바 반응형 레이아웃
 
 <p align="center">
-  <img src="docs/screenshots/mobile-dark.png" alt="SyncRoom 모바일 화면" width="270">
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/squad-dark.png" alt="내 AI 스쿼드 화면" width="430">
+  <img src="docs/screenshots/squad-dark.png" alt="내 AI 스쿼드 화면" width="405">
+  &nbsp;
+  <img src="docs/screenshots/light-mode.png" alt="라이트 모드 회의록" width="405">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/api-dark.png" alt="API 키 설정과 무료 API 키 1분 연동 가이드" width="680">
+  <img src="docs/screenshots/api-dark.png" alt="API 키 설정과 무료 API 키 1분 연동 가이드" width="820">
 </p>
+
+<p align="center">
+  <img src="docs/screenshots/mobile-dark.png" alt="모바일 채팅방 (하단 탭바)" width="220">
+  &nbsp;
+  <img src="docs/screenshots/mobile-api.png" alt="모바일 API 키 설정" width="220">
+  &nbsp;
+  <img src="docs/screenshots/mobile-guide.png" alt="모바일 무료 키 연동 가이드" width="220">
+</p>
+
+<p align="center"><sub>데스크톱 1280×800 · 모바일 390×844 (다크 기본, 라이트 테마 토글)</sub></p>
 
 ## 무료 API 키 연결 (1분)
 
@@ -35,7 +45,7 @@ SyncRoom은 **서버를 거치지 않고** 브라우저에서 각 제공자의 A
 
 | 제공자 | 무료 키 발급 | 기본 모델 | 담당 팀원(기본) |
 |---|---|---|---|
-| Google Gemini | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-2.5-flash` | 팀장 · 크리에이터 |
+| Google Gemini | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-2.5-flash` | 팀장 |
 | Groq | [console.groq.com/keys](https://console.groq.com/keys) | `llama-3.3-70b-versatile` | 팩트체커 · 독설 리뷰어 |
 | OpenRouter | [openrouter.ai/keys](https://openrouter.ai/keys) | `meta-llama/llama-3.3-70b-instruct:free` | 크리에이터 |
 

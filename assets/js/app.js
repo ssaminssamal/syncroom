@@ -931,7 +931,7 @@ const GUIDES = {
       { t: '키 복사하기', d: '<code>AIza…</code>로 시작하는 긴 문자열이 만들어져요. 옆의 복사 아이콘을 누르면 클립보드에 담겨요.' },
       { t: '위 Gemini 카드에 붙여넣고 “연결 테스트”', d: '키 칸에 붙여넣으면 바로 저장돼요. <kbd>연결 테스트</kbd>에서 초록색 “연결 성공”이 뜨면 완료!' },
     ],
-    tip: '<b>무료로 쓸 수 있나요?</b> 네! Google AI Studio 무료 등급으로 Gemini API를 쓸 수 있어요. 분당 요청 수 제한이 있으니 연속 호출은 잠시 쉬어가세요. SyncRoom에서는 <b>팀장</b>과 <b>크리에이터</b>가 Gemini를 써요.',
+    tip: '<b>무료로 쓸 수 있나요?</b> 네! Google AI Studio 무료 등급으로 Gemini API를 쓸 수 있어요. 분당 요청 수 제한이 있으니 연속 호출은 잠시 쉬어가세요. SyncRoom에서는 <b>팀장</b>이 Gemini를 써요. (다른 팀원도 스쿼드 편집에서 Gemini로 바꿀 수 있어요.)',
   },
   groq: {
     steps: [
