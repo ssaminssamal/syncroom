@@ -1607,7 +1607,7 @@ function showSummonResult(bot, token) {
   if (!host) return;
   host.innerHTML = `<div class="summon-card">
     <h4>${esc(bot.emoji || '🤖')} ${esc(bot.name)} 소환 문구가 준비됐어요</h4>
-    <p>아래 문구를 통째로 복사해서 <b>피클(외부 AI)</b>에게 붙여넣으세요. 외부 AI가 <code>bot_poll</code>로 메시지를 읽고 <code>bot_reply</code>로 답장을 남기면 이 회의실에 바로 나타나요.</p>
+    <p>아래 문구를 통째로 복사해서 <b>피클(외부 AI)</b>에게 붙여넣으세요. 외부 AI가 <code>bot-api</code>의 <code>/poll</code>로 메시지를 읽고 <code>/reply</code>로 답장을 남기면 이 회의실에 바로 나타나요.</p>
     <textarea id="summonText" readonly spellcheck="false">${esc(text)}</textarea>
     <div class="sc-actions">
       <button class="btn primary" type="button" id="summonCopyBtn"><svg class="ic"><use href="#i-copy"/></svg>소환 문구 복사</button>
@@ -1632,7 +1632,7 @@ async function loadSummonBots() {
     host.innerHTML = bots.map(b => `<div class="summon-bot" style="--mc:${esc(b.color || '#A78BFA')}">
       <span class="sb-emoji">${esc(b.emoji || '🤖')}</span>
       <span><b>${esc(b.name)}</b> <small>${esc(b.role || '외부 AI')}</small></span>
-      <span class="sb-meta">${b.is_active ? '활성' : '중지됨'} · ${esc(b.token_prefix)}…<br>${b.last_reply_at ? '마지막 답장 ' + esc(fmtDateTime(Date.parse(b.last_reply_at))) : '답장 기록 없음'}</span>
+      <span class="sb-meta">${b.status === 'active' ? '연결됨' : b.status === 'pending' ? '대기' : '중지됨'} · ${esc(b.token_prefix)}…<br>${b.last_reply_at ? '마지막 답장 ' + esc(fmtDateTime(Date.parse(b.last_reply_at))) : '답장 기록 없음'}</span>
       <button class="btn tiny ghost danger-text" type="button" data-del-bot="${esc(b.id)}" title="연결 삭제" aria-label="연결 삭제"><svg class="ic"><use href="#i-trash"/></svg></button>
     </div>`).join('');
     host.querySelectorAll('[data-del-bot]').forEach(btn => {

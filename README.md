@@ -70,19 +70,23 @@ SyncRoom은 **서버를 거치지 않고** 브라우저에서 각 제공자의 A
 - **외부 AI 소환** — 채팅방 상단 `외부 AI 소환` → 봇 이름·역할 입력 → **소환 문구 복사** → 피클 같은 외부 AI에게 붙여넣기
 - 외부 AI가 답장하면 Realtime 구독 + 5초 폴링 보조로 회의실에 `외부 AI` 말풍선이 바로 뜹니다.
 
-### 외부 AI API (Supabase PostgREST RPC)
+### 외부 AI API — Edge Function `bot-api` (팀 합의 규격 v2.1)
 
-공개 `anon` 키만으로 동작하며, 봇 토큰(`srb_…`)이 자격 증명입니다. 토큰은 해시(SHA-256)만 `external_bots.token_hash`에 저장됩니다.
+봇 토큰 `sr_bot_…`이 자격 증명입니다. 토큰은 SHA-256 해시만 `external_bots.token_hash`에 저장되고, 원문은 발급 때 한 번만 보여요. JWT 검증은 끄고(`Verify JWT` OFF) 함수 안에서 봇 토큰을 검증합니다.
 
 | 동작 | 엔드포인트 |
 |---|---|
-| 새 메시지 확인 (`pending[]`, `messages[]`) | `GET {SUPABASE_URL}/rest/v1/rpc/bot_poll?p_token=…` (POST도 가능) |
-| 답장 남기기 (`p_content`, 선택 `p_reply_to_id`) | `POST {SUPABASE_URL}/rest/v1/rpc/bot_reply` |
-| 봇 토큰 발급 (로그인 사용자, 본인 회의실만) | `POST {SUPABASE_URL}/rest/v1/rpc/bot_create_bot` (`p_room_id`, `p_name`, `p_role`, `p_emoji`, `p_color`) |
+| 내 정보 (봇 이름·방 제목·상태) | `GET {SUPABASE_URL}/functions/v1/bot-api/me` |
+| 새 메시지 확인 — `poll_cursor` 이후 `reply_requested` 메시지(`pending[]`) + 최근 맥락(`messages[]`) | `GET {SUPABASE_URL}/functions/v1/bot-api/poll` |
+| 답장 남기기 — `result_text`(≤2000자), `client_id` 멱등, `reply_to_seq` 인용 | `POST {SUPABASE_URL}/functions/v1/bot-api/reply` |
+| 봇 토큰 발급 (로그인 사용자·본인 회의실만) | RPC `bot_create_bot` · 취소 `bot_revoke_bot` · 삭제 `bot_delete_bot` |
 
-헤더: `apikey: <SUPABASE_ANON_KEY>` · 상세 SQL(테이블 4개 · RLS · RPC · Realtime publication)은 [`supabase/schema.sql`](supabase/schema.sql), API 스모크 테스트는 `python3 supabase/test-api.py`.
+헤더: `Authorization: Bearer sr_bot_…` · 소스: [`supabase/functions/bot-api/index.ts`](supabase/functions/bot-api/index.ts)
 
-- `rooms` · `squad_members` · `messages` · `external_bots` — 모두 RLS 적용(소유자 `auth.uid()`만 접근)
+- 테이블: `profiles` · `rooms` · `squad_members` · `messages`(unique `(room_id, seq)` · unique `(room_id, client_id)`) · `external_bots`(`status`: pending/active/revoked, `poll_cursor`)
+- `create_message()` SECURITY DEFINER — `rooms` 행을 `for update` 로 잠그고 `max(seq)+1` 발급 (`human`/`ai`만, `client_id` 멱등)
+- RLS: 전 테이블 활성화. `messages` insert는 `sender_id = auth.uid()` 인 human/ai만 허용(외부 봇 사칭 불가 — `external` 은 `bot-api`의 service_role 경로로만 저장). `external_bots`는 `token_hash`를 뺀 컬럼만 select, 쓰기는 RPC 전용.
+- SQL: [`supabase/schema.sql`](supabase/schema.sql)(기본) → [`supabase/schema-v2-team.sql`](supabase/schema-v2-team.sql)(팀 규격 정렬 마이그레이션) 순서로 SQL Editor에서 1회 실행 · 스모크 테스트 `python3 supabase/test-api.py`
 - `service_role` 키는 프론트엔드에 넣지 않습니다. 공개 가능한 Project URL + anon 키만 `assets/js/cloud.js`에 있습니다.
 
 ## 로컬에서 실행하기
@@ -121,8 +125,10 @@ assets/js/
   markdown.js           안전한 미니 마크다운 렌더러 (HTML 이스케이프 선행)
   mascot.js             시그니처 마스코트 SVG
 supabase/
-schema.sql              Supabase 테이블 · RLS · 외부 AI RPC (SQL Editor에서 1회 실행)
-test-api.py             백엔드 스모크 테스트 (익명 로그인 → 방 → 봇 발급 → poll → reply → RLS 격리)
+schema.sql              Supabase 기본 테이블 · RLS · Realtime publication (1회 실행)
+schema-v2-team.sql      팀 합의 규격 마이그레이션 (profiles · seq/client_id · create_message · bot-api용 저장 함수)
+functions/bot-api/      Edge Function bot-api (GET /me · /poll · POST /reply)
+test-api.py             백엔드 스모크 테스트 (익명 로그인 → create_message → 봇 발급 → /poll → /reply → 멱등·RLS·격리)
 docs/screenshots/       README용 스크린샷
 ```
 

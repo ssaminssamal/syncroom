@@ -80,31 +80,38 @@ export async function signOut() {
 const iso = (ts) => new Date(ts || Date.now()).toISOString();
 const ms = (s) => { const t = Date.parse(s); return Number.isFinite(t) ? t : Date.now(); };
 
-export function localMessageToRow(m, roomId) {
-  if (!m || m.kind === 'error') return null;
+/** 로컬 메시지 → create_message RPC 인자 (human·ai 만; external 봇 답장은 Edge Function 봇토큰으로만 저장) */
+export function localMessageToRpc(m, roomId) {
+  if (!m || m.kind === 'error' || m.kind === 'external_bot') return null;
   const meta = { ...(m.meta || {}), ts: m.ts || Date.now() };
   if (m.quote) meta.quote = m.quote;
-  let row;
+  const base = {
+    p_room_id: roomId, p_client_id: m.id, p_content: m.text || '',
+    p_reply_to_id: null, p_reply_to_seq: null, p_meta_json: meta, p_created_at: iso(m.ts),
+  };
   if (m.kind === 'user') {
-    row = { sender_type: 'user', sender_name: '나', member_id: null };
-  } else if (m.kind === 'external_bot') {
-    row = { sender_type: 'external_bot', sender_name: m.authorName || '외부 AI', member_id: m.authorId || null };
-    Object.assign(meta, { emoji: m.authorEmoji || '🤖', color: m.authorColor || '#A78BFA', role: m.authorRole || '외부 AI', external: true });
-  } else {
-    row = { sender_type: 'ai', sender_name: m.authorName || 'AI', member_id: m.authorId || null };
-    Object.assign(meta, { emoji: m.authorEmoji || '🤖', color: m.authorColor || '#4D93FF', role: m.authorRole || '', avatar: m.avatar || 'emoji' });
+    const text = m.text || '';
+    const broadcast = /@(?:모두|전원)|@(?:all|everyone)(?![A-Za-z])/i.test(text);
+    return {
+      ...base, p_sender_type: 'human', p_sender_name: '나', p_member_id: null,
+      p_reply_requested: true, p_addressing: broadcast ? 'broadcast' : 'normal',
+    };
   }
-  return { id: m.id, room_id: roomId, ...row, content: m.text || '', reply_to_id: m.replyToId || null, meta_json: meta, created_at: iso(m.ts) };
+  Object.assign(meta, { emoji: m.authorEmoji || '🤖', color: m.authorColor || '#4D93FF', role: m.authorRole || '', avatar: m.avatar || 'emoji' });
+  return {
+    ...base, p_sender_type: 'ai', p_sender_name: m.authorName || 'AI', p_member_id: m.authorId || null,
+    p_reply_requested: false, p_addressing: 'normal',
+  };
 }
 
 export function rowToLocalMessage(row) {
   if (!row) return null;
   const meta = row.meta_json || {};
   const ts = meta.ts || ms(row.created_at);
-  if (row.sender_type === 'user') {
+  if (row.sender_type === 'human' || row.sender_type === 'user') {
     return { id: row.id, kind: 'user', text: row.content || '', ts, quote: meta.quote || null };
   }
-  if (row.sender_type === 'external_bot') {
+  if (row.sender_type === 'external' || row.sender_type === 'external_bot') {
     return {
       id: row.id, kind: 'external_bot', authorId: row.member_id || undefined,
       authorName: row.sender_name || '외부 AI', authorEmoji: meta.emoji || '🤖',
@@ -154,6 +161,9 @@ export function rowToLocalMember(r) {
 function chunk(arr, n) { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; }
 
 /** 로컬 상태 전체를 클라우드로 밀어 올린다 (upsert). */
+// 이미 클라우드에 올라간 메시지 id (같은 세션에서 재호출 방지; create_message 는 client_id 멱등라 안전)
+const syncedMsgIds = new Set();
+
 export async function pushState(uid, { rooms = [], members = [], stats = {} }) {
   const c = await loadClient();
   const roomRows = rooms.map(r => ({
@@ -169,16 +179,17 @@ export async function pushState(uid, { rooms = [], members = [], stats = {} }) {
     const { error } = await c.from('squad_members').upsert(memberRows, { onConflict: 'id' });
     if (error) throw error;
   }
-  const msgRows = [];
+  let sent = 0;
   for (const room of rooms) for (const m of (room.messages || [])) {
-    const row = localMessageToRow(m, room.id);
-    if (row) msgRows.push(row);
-  }
-  for (const part of chunk(msgRows, 200)) {
-    const { error } = await c.from('messages').upsert(part, { onConflict: 'id' });
+    if (syncedMsgIds.has(m.id)) continue;
+    const args = localMessageToRpc(m, room.id);
+    if (!args) continue;
+    const { error } = await c.rpc('create_message', args);
     if (error) throw error;
+    syncedMsgIds.add(m.id);
+    sent++;
   }
-  return { rooms: roomRows.length, members: memberRows.length, messages: msgRows.length };
+  return { rooms: roomRows.length, members: memberRows.length, messages: sent };
 }
 
 export async function pullState(uid) {
@@ -186,7 +197,7 @@ export async function pullState(uid) {
   const [r1, r2, r3] = await Promise.all([
     c.from('rooms').select('*').eq('owner_id', uid).order('updated_at', { ascending: false }),
     c.from('squad_members').select('*').eq('owner_id', uid).is('room_id', null).order('position', { ascending: true }),
-    c.from('external_bots').select('id,room_id,name,role,emoji,color,token_prefix,is_active,created_at,last_seen_at,last_reply_at').eq('owner_id', uid),
+    c.from('external_bots').select('id,room_id,name,role,emoji,color,token_prefix,status,poll_cursor,created_at,last_seen_at,last_reply_at').eq('owner_id', uid),
   ]);
   if (r1.error) throw r1.error;
   if (r2.error) throw r2.error;
@@ -225,22 +236,25 @@ export async function createBot(roomId, { name, role = '', emoji = '🤖', color
 export async function listBots(roomId) {
   const c = await loadClient();
   const { data, error } = await c.from('external_bots')
-    .select('id,room_id,name,role,emoji,color,token_prefix,is_active,created_at,last_seen_at,last_reply_at')
+    .select('id,room_id,name,role,emoji,color,token_prefix,status,created_at,last_seen_at,last_reply_at')
     .eq('room_id', roomId).order('created_at', { ascending: true });
   if (error) throw error;
   return data || [];
 }
 
+// external_bots 쓰기는 RPC(소유자 확인 security definer)로만
 export async function revokeBot(id) {
   const c = await loadClient();
-  const { error } = await c.from('external_bots').update({ is_active: false }).eq('id', id);
+  const { data, error } = await c.rpc('bot_revoke_bot', { p_bot_id: id });
   if (error) throw error;
+  return data;
 }
 
 export async function deleteBot(id) {
   const c = await loadClient();
-  const { error } = await c.from('external_bots').delete().eq('id', id);
+  const { data, error } = await c.rpc('bot_delete_bot', { p_bot_id: id });
   if (error) throw error;
+  return data;
 }
 
 // ───────── realtime + polling fallback ─────────
@@ -265,28 +279,38 @@ export async function fetchRecentMessages(roomId, limit = 20) {
   return (data || []).reverse();
 }
 
-// ───────── 소환 문구 (복사해서 외부 AI에게 붙여넣기) ─────────
+// ───────── 소환 문구 (복사해서 외부 AI에게 붙여넣기) — Edge Function bot-api 계약 ─────────
 export function buildSummonPrompt({ bot, token, roomId, roomTitle }) {
   const name = bot?.name || '외부 AI';
   const role = bot?.role || '외부 AI 팀원';
-  const url = SUPABASE_URL;
-  const key = SUPABASE_ANON_KEY;
+  const base = `${SUPABASE_URL}/functions/v1/bot-api`;
   return [
     '[SyncRoom 외부 AI 소환 카드]',
-    `너는 SyncRoom 원탁 회의실의 외부 AI "${name}"(${role})이다. 아래 API로 회의실을 읽고 답장을 남겨라.`,
+    `너는 SyncRoom 원탁 회의실의 외부 AI "${name}"(${role})이다. 아래 API로 이 회의실을 확인하고 답장을 남겨라.`,
     '',
     `· 회의실: "${roomTitle || '새 회의'}" (room_id: ${roomId})`,
     `· 봇 토큰: ${token}`,
-    `· Project URL: ${url}`,
-    `· apikey: ${key}`,
+    `· API 베이스: ${base}`,
+    `· 공통 헤더: Authorization: Bearer ${token}`,
     '',
-    '① 새 메시지 확인 — GET (pending[] = 아직 답하지 않은 메시지, messages[] = 최근 회의 맥락 최대 30개)',
-    `curl -s "${url}/rest/v1/rpc/bot_poll?p_token=${token}" -H "apikey: ${key}"`,
+    '① 내 정보 확인 — GET /me',
+    `curl -s "${base}/me" -H "Authorization: Bearer ${token}"`,
     '',
-    '② 답장 남기기 — POST (reply_to_id 에 답할 메시지 id를 넣으면 인용 답장)',
-    `curl -s -X POST "${url}/rest/v1/rpc/bot_reply" -H "apikey: ${key}" -H "Content-Type: application/json" -d '{"p_token":"${token}","p_content":"여기에 답장","p_reply_to_id":"메시지 id"}'`,
+    '② 새 메시지 확인 (poll, 1분마다) — GET /poll',
+    `curl -s "${base}/poll" -H "Authorization: Bearer ${token}"`,
+    '→ pending[] = 답할 메시지(seq·content·sender_name·addressing), messages[] = 최근 회의 맥락(최대 20개), cursor = 다음부터 읽을 seq',
     '',
-    '규칙: 한국어, 인사말 없이 결론부터, 3~6줄의 짧은 마크다운. 답장을 남기면 같은 pending은 다시 오지 않는다. 답한 뒤 ①을 다시 호출해 새 메시지를 확인하라.',
-    '보안: 이 토큰은 이 회의실 하나에만 답장할 수 있다. 다른 곳에 공유하지 마라.',
+    '③ 답장 남기기 — POST /reply (result_text 2000자 이하, client_id 멱등)',
+    `curl -s -X POST "${base}/reply" -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" -d '{"room_id":"${roomId}","reply_to_seq":123,"client_id":"답장마다 새 UUID","result_text":"답장 내용"}'`,
+    '',
+    '[규칙]',
+    '1. 1분마다 GET /poll 로 새 pending 을 확인한다.',
+    '2. reply_requested 가 true 인 pending 에만 답장한다. (addressing=broadcast 는 모두에게, bot:…/mention:… 는 지목된 대상)',
+    '3. client_id 는 답장마다 새 UUID. 같은 답장을 재전송할 때는 같은 client_id 를 쓴다(중복 저장 방지).',
+    '4. result_text 는 2000자 이하. 한국어, 인사말 없이 결론부터, 3~6줄의 짧은 마크다운.',
+    '5. 답장을 남기면 다음 poll 에서 같은 메시지는 다시 오지 않는다. 답한 뒤에도 계속 poll 해서 새 메시지를 받는다.',
+    '6. 민감정보·돈·계정·삭제 같은 작업은 승인 없이 실행하지 말고 방에 먼저 묻는다.',
+    '7. 이 토큰은 이 회의실 하나에만 답장할 수 있는 열쇠다. 다른 곳에 공유하거나 노출하지 마라.',
+    '8. 401/403 이 오면(연결 끊김) 사용자에게 알리고 멈춘다.',
   ].join('\n');
 }

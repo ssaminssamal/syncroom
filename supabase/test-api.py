@@ -1,117 +1,156 @@
 #!/usr/bin/env python3
-"""SyncRoom v2 — Supabase backend smoke test.
+"""SyncRoom v2 — backend smoke test (team-spec contract).
 
-Checks, against the live Supabase project (public anon key only):
-  1. anonymous sign-in
-  2. rooms / messages insert under RLS
-  3. bot_create_bot RPC (owner, authenticated)
-  4. bot_poll (GET, anon key only) – sees pending messages
-  5. bot_reply (POST, anon key only) – stores an external_bot message
-  6. bot_poll again – pending cleared, reply visible
-  7. invalid token rejected
-  8. another user cannot read the room / messages / bots (RLS isolation)
+Against the live Supabase project, using only public keys:
+  1. anonymous sign-in + profiles trigger
+  2. rooms insert under RLS
+  3. create_message RPC (seq 발급, client_id 멱등, human/ai only)
+  4. bot_create_bot RPC → sr_bot_<token>
+  5. Edge Function bot-api: GET /me, GET /poll, POST /reply (2000자 제한, client_id 멱등)
+  6. poll_cursor: 답장 후 같은 pending 이 다시 오지 않음
+  7. invalid token / revoked bot / spoofing (external sender) / other-user RLS isolation
 """
 import json
 import urllib.request
 import urllib.error
 import uuid
 
-BASE = "https://haejhwvozpmrlxsjwrwt.supabase.co"
-# Public anon (legacy JWT) key — safe to ship in a browser; RLS enforces access.
+SUPABASE_URL = "https://haejhwvozpmrlxsjwrwt.supabase.co"
+FUNCTION_URL = SUPABASE_URL + "/functions/v1/bot-api"
 ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhhZWpod3ZvenBtcmx4c2p3cnd0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc5NjU2NjksImV4cCI6MjExMzU0MTY2OX0.D1owNS5TwQSwEuqxsyljPON7hhayKZYxF--DhyTcwOw"
 
 
-def req(method, path, body=None, token=None, extra=None):
-    headers = {"apikey": ANON, "Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    if extra:
-        headers.update(extra)
+def http(method, url, body=None, headers=None):
+    h = {"Content-Type": "application/json"}
+    if headers:
+        h.update(headers)
     data = json.dumps(body).encode() if body is not None else None
-    r = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+    r = urllib.request.Request(url, data=data, headers=h, method=method)
     try:
         with urllib.request.urlopen(r) as resp:
             raw = resp.read().decode()
             return resp.status, (json.loads(raw) if raw else None)
     except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()
+        raw = e.read().decode()
+        try: return e.code, json.loads(raw)
+        except Exception: return e.code, raw
+
+
+def sb(method, path, body=None, token=None, extra=None):
+    h = {"apikey": ANON}
+    if token: h["Authorization"] = f"Bearer {token}"
+    if extra: h.update(extra)
+    return http(method, SUPABASE_URL + path, body, h)
+
+
+def bot_api(method, path, token, body=None):
+    return http(method, FUNCTION_URL + path, body, {"Authorization": f"Bearer {token}"})
 
 
 def main():
     # 1) anonymous sign-in
-    st, auth = req("POST", "/auth/v1/signup", {})
-    uid = auth["user"]["id"]
-    tok = auth["access_token"]
+    st, auth = sb("POST", "/auth/v1/signup", {})
+    uid, tok = auth["user"]["id"], auth["access_token"]
     print(f"[1] anonymous sign-in: HTTP {st} uid={uid} is_anonymous={auth['user'].get('is_anonymous')}")
 
-    room_id = "r_test_" + uuid.uuid4().hex[:8]
-    # 2) room + messages
-    st, _ = req("POST", "/rest/v1/rooms", {"id": room_id, "owner_id": uid, "title": "v2 API 테스트 회의"},
-                token=tok, extra={"Prefer": "return=representation"})
-    print(f"[2a] room insert: HTTP {st} id={room_id}")
-    msgs = [
-        {"id": "m_t1_" + uuid.uuid4().hex[:6], "room_id": room_id, "sender_type": "user", "sender_name": "나",
-         "member_id": None, "content": "피클, 이번 주 티스토리 글감 추천해줘", "reply_to_id": None,
-         "meta_json": {"ts": 1797970000000}, "created_at": "2026-12-22T20:00:00.000Z"},
-        {"id": "m_t2_" + uuid.uuid4().hex[:6], "room_id": room_id, "sender_type": "ai", "sender_name": "팀장",
-         "member_id": "m_lead", "content": "좋아요. 외부 AI 피클의 의견을 들어봅시다.", "reply_to_id": None,
-         "meta_json": {"ts": 1797970001000, "provider": "gemini"}, "created_at": "2026-12-22T20:00:01.000Z"}, 
-    ]
-    st, r = req("POST", "/rest/v1/messages", msgs, token=tok, extra={"Prefer": "return=representation"})
-    print(f"[2b] messages insert: HTTP {st} -> {[x['id'] for x in r] if isinstance(r, list) else r}")
+    st, prof = sb("GET", f"/rest/v1/profiles?id=eq.{uid}&select=id,email", token=tok)
+    print(f"[1] profiles trigger row: HTTP {st} -> {prof}")
+    assert isinstance(prof, list) and len(prof) == 1, prof
 
-    # 3) bot_create_bot
-    st, bot = req("POST", "/rest/v1/rpc/bot_create_bot",
-                  {"p_room_id": room_id, "p_name": "피클", "p_role": "외부 AI 팀장", "p_emoji": "🥒", "p_color": "#A78BFA"},
-                  token=tok)
-    print(f"[3] bot_create_bot: HTTP {st} {json.dumps(bot, ensure_ascii=False)[:300]}")
+    room_id = "r_test_" + uuid.uuid4().hex[:8]
+    st, _ = sb("POST", "/rest/v1/rooms", {"id": room_id, "owner_id": uid, "title": "v2 팀규격 테스트 회의"},
+               token=tok, extra={"Prefer": "return=representation"})
+    print(f"[2] room insert: HTTP {st} id={room_id}")
+
+    # 3) create_message: human(broadcast) → ai → duplicate client_id
+    st, m1 = sb("POST", "/rest/v1/rpc/create_message", {
+        "p_room_id": room_id, "p_client_id": "c_" + uuid.uuid4().hex[:8], "p_sender_type": "human",
+        "p_sender_name": "나", "p_content": "@모두 피클, 이번 주 티스토리 글감 추천해줘",
+        "p_reply_requested": True, "p_addressing": "broadcast", "p_meta_json": {"ts": 1797970000000},
+    }, token=tok)
+    print(f"[3a] create_message human: HTTP {st} seq={m1.get('message', {}).get('seq')} dup={m1.get('deduped')}")
+    st, m2 = sb("POST", "/rest/v1/rpc/create_message", {
+        "p_room_id": room_id, "p_client_id": "c_" + uuid.uuid4().hex[:8], "p_sender_type": "ai",
+        "p_sender_name": "팀장", "p_member_id": "m_lead", "p_content": "좋아요. 외부 AI 피클의 의견을 들어봅시다.",
+        "p_reply_requested": False, "p_addressing": "normal", "p_meta_json": {"ts": 1797970001000, "provider": "gemini"},
+    }, token=tok)
+    print(f"[3b] create_message ai: HTTP {st} seq={m2.get('message', {}).get('seq')}")
+    cid = "c_" + uuid.uuid4().hex[:8]
+    st, d1 = sb("POST", "/rest/v1/rpc/create_message", {"p_room_id": room_id, "p_client_id": cid, "p_sender_type": "human", "p_content": "멱등 테스트"}, token=tok)
+    st, d2 = sb("POST", "/rest/v1/rpc/create_message", {"p_room_id": room_id, "p_client_id": cid, "p_sender_type": "human", "p_content": "멱등 테스트"}, token=tok)
+    print(f"[3c] client_id idempotency: first dedup={d1.get('deduped')} second dedup={d2.get('deduped')} seq={d2.get('message', {}).get('seq')}")
+    assert d1.get("message", {}).get("seq") == d2.get("message", {}).get("seq"), (d1, d2)
+    st, spoof = sb("POST", "/rest/v1/rpc/create_message", {"p_room_id": room_id, "p_client_id": "c_" + uuid.uuid4().hex[:6], "p_sender_type": "external", "p_content": "사칭"}, token=tok)
+    print(f"[3d] create_message external spoof attempt: HTTP {st} {str(spoof)[:120]}")
+    assert st >= 400
+    st, spoof2 = sb("POST", "/rest/v1/messages", {"id": "m_" + uuid.uuid4().hex[:8], "room_id": room_id, "seq": 999, "client_id": "x_" + uuid.uuid4().hex[:6], "sender_type": "external", "sender_name": "가짜봇", "content": "사칭"}, token=tok)
+    print(f"[3e] direct external message insert (RLS): HTTP {st} {str(spoof2)[:120]}")
+    assert st >= 400
+
+    # 4) bot_create_bot
+    st, bot = sb("POST", "/rest/v1/rpc/bot_create_bot", {"p_room_id": room_id, "p_name": "피클", "p_role": "외부 AI 팀장", "p_emoji": "🥒", "p_color": "#A78BFA"}, token=tok)
+    print(f"[4] bot_create_bot: HTTP {st} {json.dumps(bot, ensure_ascii=False)[:260]}")
     assert st == 200, bot
     btok = bot["token"]
+    assert btok.startswith("sr_bot_"), btok
+    bot_id = bot["bot"]["id"]
 
-    # 4) poll via GET with anon key only
-    st, poll = req("GET", "/rest/v1/rpc/bot_poll?p_token=" + btok)
-    pend = [(p["sender_name"], p["content"][:30]) for p in poll.get("pending", [])]
-    print(f"[4] bot_poll GET: HTTP {st} ok={poll.get('ok')} pending={pend} msgs={len(poll.get('messages', []))}")
-    # first poll (never replied): pending = the latest message only
-    assert poll.get("ok") and len(poll["pending"]) == 1 and poll["pending"][0]["sender_name"] == "팀장", poll
+    # 5) Edge Function bot-api
+    st, me = bot_api("GET", "/me", btok)
+    print(f"[5a] GET /me: HTTP {st} {me}")
+    assert st == 200 and me.get("ok") and me["bot"]["name"] == "피클", me
 
-    # 5) reply via POST with anon key only
-    st, rep = req("POST", "/rest/v1/rpc/bot_reply",
-                  {"p_token": btok, "p_content": "**추천 3편**\n1. 아이폰 배터리 절약\n2. PDF 서명\n3. 와이파이 속도",
-                   "p_reply_to_id": poll["pending"][-1]["id"]})
-    print(f"[5] bot_reply POST: HTTP {st} {json.dumps(rep, ensure_ascii=False)[:300]}")
-    assert st == 200 and rep.get("ok"), rep
+    st, poll = bot_api("GET", "/poll", btok)
+    pend = [(p["seq"], p["sender_name"], p["content"][:24], p["addressing"]) for p in poll.get("pending", [])]
+    print(f"[5b] GET /poll: HTTP {st} cursor={poll.get('cursor')} pending={pend} msgs={len(poll.get('messages', []))}")
+    assert st == 200 and len(poll["pending"]) >= 1, poll
+    target = poll["pending"][0]
 
-    # 6) poll again – pending cleared
-    st, poll2 = req("GET", "/rest/v1/rpc/bot_poll?p_token=" + btok)
-    last = poll2["messages"][-1]
-    print(f"[6] bot_poll² GET: pending={poll2.get('pending')} msgs={len(poll2.get('messages', []))} "
-          f"last=({last['sender_type']}/{last['sender_name']}) {last['content'][:24]!r}")
-    assert poll2["pending"] == [] and last["sender_type"] == "external_bot"
+    reply_cid = str(uuid.uuid4())
+    st, rep = bot_api("POST", "/reply", btok, {"room_id": room_id, "reply_to_seq": target["seq"], "client_id": reply_cid, "result_text": "**추천 3편**\n1. 아이폰 배터리 절약\n2. PDF 서명\n3. 와이파이 속도"})
+    print(f"[5c] POST /reply: HTTP {st} {json.dumps(rep, ensure_ascii=False)[:220]}")
+    assert st == 201 and rep.get("ok"), rep
+    st, rep2 = bot_api("POST", "/reply", btok, {"room_id": room_id, "reply_to_seq": target["seq"], "client_id": reply_cid, "result_text": "재전송"})
+    print(f"[5d] POST /reply same client_id: HTTP {st} deduped={rep2.get('deduped')} id={rep2.get('message', {}).get('id')}")
+    assert rep2.get("deduped") is True and rep2["message"]["id"] == rep["message"]["id"]
 
-    # 7) invalid token
-    st, bad = req("POST", "/rest/v1/rpc/bot_reply", {"p_token": "srb_wrong", "p_content": "hack"})
-    print(f"[7] invalid token reply: HTTP {st} {bad}")
-    st, bad = req("GET", "/rest/v1/rpc/bot_poll?p_token=srb_wrong")
-    print(f"[7] invalid token poll: HTTP {st} {bad}")
-    assert bad.get("ok") is False
+    st, too_long = bot_api("POST", "/reply", btok, {"result_text": "가" * 2001})
+    print(f"[5e] POST /reply 2001자: HTTP {st} {too_long}")
+    assert st == 400 and too_long.get("error") == "RESULT_TOO_LONG"
+    st, mismatch = bot_api("POST", "/reply", btok, {"room_id": "r_other", "result_text": "hi"})
+    print(f"[5f] POST /reply other room: HTTP {st} {mismatch}")
+    assert st == 403 and mismatch.get("error") == "ROOM_MISMATCH"
 
-    # 8) RLS isolation: another anonymous user
-    st, auth2 = req("POST", "/auth/v1/signup", {})
+    # 6) poll_cursor advanced → pending cleared
+    st, poll2 = bot_api("GET", "/poll", btok)
+    print(f"[6] GET /poll after reply: cursor={poll2.get('cursor')} pending={poll2.get('pending')} msgs={len(poll2.get('messages', []))}")
+    assert poll2.get("pending") == [], poll2
+    st, last = sb("GET", f"/rest/v1/messages?room_id=eq.{room_id}&order=seq.desc&limit=1&select=seq,sender_type,sender_name,content,meta_json", token=tok)
+    print(f"[6] last message: {json.dumps(last, ensure_ascii=False)[:200]}")
+    assert last[0]["sender_type"] == "external" and last[0]["sender_name"] == "피클" and last[0]["seq"] > target["seq"]
+
+    # 7) invalid token / revoked / isolation
+    st, bad = bot_api("GET", "/me", "sr_bot_invalid")
+    st2, bad2 = bot_api("POST", "/reply", "sr_bot_invalid", {"result_text": "hack"})
+    print(f"[7a] invalid token: /me HTTP {st} {bad} · /reply HTTP {st2} {bad2}")
+    assert st == 401 and st2 == 401
+
+    st, auth2 = sb("POST", "/auth/v1/signup", {})
     t2 = auth2["access_token"]
-    for path in (f"/rest/v1/rooms?id=eq.{room_id}", f"/rest/v1/messages?room_id=eq.{room_id}",
-                 "/rest/v1/external_bots?select=name,token_prefix"):
-        st, peek = req("GET", path, token=t2)
-        print(f"[8] other user {path.split('?')[0]}: HTTP {st} -> {peek}")
+    for path in (f"/rest/v1/rooms?id=eq.{room_id}", f"/rest/v1/messages?room_id=eq.{room_id}", "/rest/v1/external_bots?select=name,token_prefix,status"):
+        st, peek = sb("GET", path, token=t2)
+        print(f"[7b] other user {path.split('?')[0]}: HTTP {st} -> {peek}")
         assert peek == [], peek
-    st, mine = req("GET", "/rest/v1/external_bots?select=name,token_prefix,is_active", token=tok)
-    print(f"[8] owner reads own bots: HTTP {st} -> {mine}")
+    st, mine = sb("GET", "/rest/v1/external_bots?select=name,token_prefix,status,poll_cursor", token=tok)
+    print(f"[7c] owner reads own bots (no token_hash): {mine}")
+    st, hash_try = sb("GET", "/rest/v1/external_bots?select=token_hash", token=tok)
+    print(f"[7d] owner token_hash column access: HTTP {st} {str(hash_try)[:100]}")
+    assert st >= 400
 
-    # 9) anon (no user) cannot touch rooms or bot_create_bot
-    st, peek = req("GET", "/rest/v1/rooms?select=id")
-    print(f"[9] no-user anon rooms select: HTTP {st} {str(peek)[:120]}")
-    st, deny = req("POST", "/rest/v1/rpc/bot_create_bot", {"p_room_id": room_id, "p_name": "x"})
-    print(f"[9] no-user bot_create_bot: HTTP {st} {str(deny)[:120]}")
+    st, rv = sb("POST", "/rest/v1/rpc/bot_revoke_bot", {"p_bot_id": bot_id}, token=tok)
+    st, me_rev = bot_api("GET", "/me", btok)
+    print(f"[7e] bot_revoke_bot: HTTP {st} {rv} → /me HTTP {st2} {me_rev}")
+    assert me_rev.get("error") == "BOT_REVOKED"
 
     print("\nALL PASS")
     print("ROOM_ID", room_id)
