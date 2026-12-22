@@ -1450,11 +1450,12 @@ function applyRemoteRow(row) {
   if (!row || !row.room_id) return false;
   const room = rooms.find(r => r.id === row.room_id);
   if (!room) return false;
-  if (room.messages.some(m => m.id === row.id)) return false;
   const m = cloudApi.rowToLocalMessage(row);
   if (!m) return false;
+  if (room.messages.some(x => x.id === m.id)) return false;
+  cloudApi.markSynced([m.id]); // 클라우드에서 온 메시지는 다시 올리지 않는다
   if (room.id === activeRoomId) {
-    pushMessage(m); // DOM 추가 + 저장 + 사이드바 갱신 + (멱등) 클라우드 업서트
+    pushMessage(m); // DOM 추가 + 저장 + 사이드바 갱신
   } else {
     room.messages.push(m);
     room.updatedAt = Math.max(room.updatedAt || 0, Date.now());

@@ -108,8 +108,10 @@ export function rowToLocalMessage(row) {
   if (!row) return null;
   const meta = row.meta_json || {};
   const ts = meta.ts || ms(row.created_at);
+  // human/ai 는 client_id(=로컬 메시지 id)를 그대로 id 로 복원해 로컬·클라우드 동일성을 유지한다
+  const localId = (row.sender_type === 'human' || row.sender_type === 'user' || row.sender_type === 'ai') && row.client_id ? row.client_id : row.id;
   if (row.sender_type === 'human' || row.sender_type === 'user') {
-    return { id: row.id, kind: 'user', text: row.content || '', ts, quote: meta.quote || null };
+    return { id: localId, kind: 'user', text: row.content || '', ts, quote: meta.quote || null };
   }
   if (row.sender_type === 'external' || row.sender_type === 'external_bot') {
     return {
@@ -122,7 +124,7 @@ export function rowToLocalMessage(row) {
   }
   if (row.sender_type === 'ai') {
     return {
-      id: row.id, kind: 'ai', authorId: row.member_id || undefined,
+      id: localId, kind: 'ai', authorId: row.member_id || undefined,
       authorName: row.sender_name || 'AI', authorEmoji: meta.emoji || '🤖',
       authorColor: meta.color || '#4D93FF', authorRole: meta.role || '', avatar: meta.avatar === 'mascot' ? 'mascot' : 'emoji',
       text: row.content || '', ts, quote: meta.quote || null,
@@ -163,6 +165,15 @@ function chunk(arr, n) { const out = []; for (let i = 0; i < arr.length; i += n)
 /** 로컬 상태 전체를 클라우드로 밀어 올린다 (upsert). */
 // 이미 클라우드에 올라간 메시지 id (같은 세션에서 재호출 방지; create_message 는 client_id 멱등라 안전)
 const syncedMsgIds = new Set();
+/** 클라우드에서 읽어온(또는 실시간으로 들어온) 메시지는 다시 올리지 않도록 표시 */
+export function markSynced(ids) { for (const id of ids) if (id) syncedMsgIds.add(id); }
+export function markRowsSynced(rows) {
+  for (const r of rows || []) {
+    if (!r) continue;
+    if (r.sender_type === 'human' || r.sender_type === 'user' || r.sender_type === 'ai') markSynced([r.client_id || r.id]);
+    // external 봇 메시지는 create_message 대상이 아니므로 표시할 필요 없음
+  }
+}
 
 export async function pushState(uid, { rooms = [], members = [], stats = {} }) {
   const c = await loadClient();
@@ -210,6 +221,7 @@ export async function pullState(uid) {
   }
   const messagesByRoom = {};
   for (const row of messages) (messagesByRoom[row.room_id] ||= []).push(row);
+  markRowsSynced(messages); // 끌어온 메시지를 다시 create_message 로 올리지 않도록
   return { rooms, members: r2.data || [], messagesByRoom, bots: r3.error ? [] : (r3.data || []) };
 }
 
