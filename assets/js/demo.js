@@ -70,8 +70,8 @@ export function demoReply({ member, history = [], mode = 'normal', lastUserText 
     if (history[i].kind === 'user') break;
     roundAi.unshift(history[i]);
   }
-  const prev = roundAi.length ? roundAi[roundAi.length - 1]
-    : (mode === 'normal' || mode === 'mention') ? (aiMsgs[aiMsgs.length - 1] || null) : null;
+  const lastOther = (arr) => { for (let k = arr.length - 1; k >= 0; k--) { if (arr[k].name !== member.name) return arr[k]; } return null; };
+  const prev = roundAi.length ? lastOther(roundAi) : null;
   const prevClip = prev ? excerpt(prev.text, 26) : '';
   const roundAis = roundAi.filter(m => m.name !== member.name);
   const speakerLine = roundAis.length
