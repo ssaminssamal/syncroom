@@ -1,0 +1,102 @@
+# ⚡ SyncRoom — AI 원탁 회의실
+
+<p align="center">
+  <img src="docs/screenshots/desktop-dark.png" alt="SyncRoom 데스크톱 화면" width="820">
+</p>
+
+<p align="center">
+  <a href="https://ssaminssamal.github.io/syncroom/"><b>▶ 바로 체험하기 — ssaminssamal.github.io/syncroom</b></a>
+</p>
+
+**SyncRoom**은 여러 AI 팀원이 한 원탁에 앉아 안건을 두고 토론·교차 검수하고, 마지막에 팀장이 회의록으로 정리해 주는 **멀티 AI 협업 웹앱**입니다.
+서버가 필요 없습니다. 브라우저에서 100% 동작하고, GitHub Pages에 정적 사이트로 그대로 올라갑니다.
+
+- 🎭 **내 AI 스쿼드** — 역할·성격·아바타·담당 모델이 다른 팀원들(팀장 · 팩트체커 · 크리에이터 · 독설 리뷰어)을 자유롭게 추가/수정/삭제
+- 🪑 **원탁 회의실** — `@이름` 지목 · `@모두` 호출 · **릴레이 회의** 버튼으로 앞사람 발언을 읽고 차례로 토론 → 교차 검수 → 최종 요약
+- ✍️ **회의록** — 타이핑 인디케이터, 인용 답장, 회의록 Markdown 원클릭 복사 / `.md` 내보내기
+- 🔑 **무료 API 키 1분 연동** — Gemini · Groq · OpenRouter 키를 브라우저에만 저장하고 브라우저에서 직접 호출
+- 🎢 **체험(데모) 모드** — 키를 넣기 전에도 내장 시뮬레이터로 회의가 바로 굴러감
+- 📱 **PWA** — 아이폰 사파리·안드로이드 크롬에서 ‘홈 화면에 추가’하면 앱처럼 전체 화면 실행
+- 🌗 다크 모드 기본 + 라이트 모드 토글, 모바일 하단 탭바 · 데스크톱 사이드바 반응형 레이아웃
+
+<p align="center">
+  <img src="docs/screenshots/mobile-dark.png" alt="SyncRoom 모바일 화면" width="280">
+</p>
+
+## 무료 API 키 연결 (1분)
+
+SyncRoom은 **서버를 거치지 않고** 브라우저에서 각 제공자의 API를 직접 호출합니다. 키는 이 브라우저의 `localStorage`에만 저장됩니다.
+
+| 제공자 | 무료 키 발급 | 기본 모델 | 담당 팀원(기본) |
+|---|---|---|---|
+| Google Gemini | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-2.5-flash` | 팀장 · 크리에이터 |
+| Groq | [console.groq.com/keys](https://console.groq.com/keys) | `llama-3.3-70b-versatile` | 팩트체커 · 독설 리뷰어 |
+| OpenRouter | [openrouter.ai/keys](https://openrouter.ai/keys) | `meta-llama/llama-3.3-70b-instruct:free` | 크리에이터 |
+
+앱의 **API 키 설정** 화면에 제공자별 ‘무료 API 키 1분 연동 가이드’가 단계별로 들어 있습니다. 키를 붙여넣고 **연결 테스트**에서 초록색 “연결 성공”이 뜨면 바로 실제 AI가 답합니다.
+세 개 중 하나만 연결해도 동작하며, 키가 없는 팀원은 자동으로 **데모 응답**으로 답합니다.
+(기본 모델 이름은 예시이며, 제공자 사정에 따라 언제든 모델 칸에서 바꿀 수 있어요.)
+
+## 사용법
+
+1. **바로 말 걸기** — 입력창에 안건을 적고 전송하면 멘션 없이도 **팀장**이 먼저 답합니다.
+2. **지목해서 부르기** — `@팩트체커 이거 맞는지 검증해줘` 처럼 `@이름`을 붙이면 그 팀원만 답합니다.
+3. **전원 토론** — `@모두`를 붙이거나 우측 상단 **릴레이 회의** 버튼을 누르면, 팀원들이 앞사람 발언을 읽고 순서대로 발언한 뒤 팀장이 회의록 요약을 써 줍니다.
+4. **인용 답장** — 메시지에 마우스를 올려 `답장`을 누르면 해당 발언을 인용해 이어서 말할 수 있습니다.
+5. **회의록 내보내기** — 상단 `회의록` 버튼 → Markdown 복사 또는 `.md` 파일로 다운로드.
+6. **팀원 꾸미기** — `AI 스쿼드` 화면에서 팀원을 편집하거나 새로 영입하세요. 발언할 때마다 경험치가 쌓여 레벨(Lv.1~10)이 올라갑니다.
+
+## 로컬에서 실행하기
+
+빌드 과정이 없는 순수 정적 사이트입니다.
+
+```bash
+git clone https://github.com/ssaminssamal/syncroom.git
+cd syncroom
+python3 -m http.server 8000
+# 브라우저에서 http://localhost:8000 열기
+```
+
+ES 모듈을 사용하므로 `index.html`을 파일로 직접 여는 대신 로컬 HTTP 서버로 여세요.
+
+## GitHub Pages 배포
+
+1. 저장소 **Settings → Pages**
+2. Source: **Deploy from a branch** → Branch: `main` / `/ (root)` → Save
+3. 잠시 뒤 `https://<사용자명>.github.io/syncroom/` 에서 열립니다.
+
+## 폴더 구조
+
+```
+index.html              앱 셸 (화면 3개: 채팅방 · AI 스쿼드 · API 키 설정)
+manifest.json           PWA 매니페스트
+sw.js                   서비스 워커 (오프라인 셸 캐시)
+icons/                  앱 아이콘 (마스코트 SVG · PNG 192/512/maskable · apple-touch-icon)
+assets/css/styles.css   디자인 시스템 (딥 네이비 슬레이트 + 일렉트릭 블루 + 골드)
+assets/js/
+  app.js                상태·렌더링·이벤트 컨트롤러
+  store.js              localStorage 스키마 · 기본 팀원/설정
+  providers.js          Gemini / Groq / OpenRouter 직접 호출 · 연결 테스트
+  demo.js               체험(데모) 모드 응답 시뮬레이터
+  markdown.js           안전한 미니 마크다운 렌더러 (HTML 이스케이프 선행)
+  mascot.js             시그니처 마스코트 SVG
+docs/screenshots/       README용 스크린샷
+```
+
+## 개인정보 & 보안
+
+- API 키와 대화 내용은 **이 브라우저의 `localStorage`에만** 저장됩니다. SyncRoom은 자체 서버도, 분석 도구도 사용하지 않습니다.
+- API 요청은 브라우저에서 제공자 서버(`generativelanguage.googleapis.com`, `api.groq.com`, `openrouter.ai`)로 **직접** 나갑니다.
+- 저장된 데이터는 `API 키 설정 → 모두 초기화`로 언제든 한 번에 지울 수 있습니다.
+- 공용 PC에서는 사용 후 초기화하고, 키를 코드·저장소에 커밋하지 마세요.
+
+## 디자인 노트
+
+- **컨셉**: ‘AI 원탁 회의실’ — 원탁(orbit ring)과 시그니처 마스코트가 로고·아바타·빈 화면을 관통합니다.
+- **컬러**: 딥 네이비/다크 슬레이트 베이스 + 일렉트릭 블루(주요 동작) + 골드(회의·팀장·강조).
+- **타입**: Pretendard Variable, 모노 크레딧은 시스템 모노스페이스.
+- **반응형**: 데스크톱은 사이드바 + 3개 화면, 모바일은 하단 탭바(채팅방 · AI 스쿼드 · API 설정) + 드로어.
+
+---
+
+<p align="center"><sub>Made with ⚡ by <a href="https://github.com/ssaminssamal">@ssaminssamal</a> · SyncRoom v1.0</sub></p>

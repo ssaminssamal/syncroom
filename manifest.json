@@ -1,0 +1,19 @@
+{
+  "name": "SyncRoom — AI 원탁 회의실",
+  "short_name": "SyncRoom",
+  "description": "여러 AI 팀원이 한 원탁에 모여 토론하고 교차 검수하는 멀티 AI 협업 회의실",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070B13",
+  "theme_color": "#070B13",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

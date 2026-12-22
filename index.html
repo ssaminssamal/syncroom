@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SyncRoom — AI 원탁 회의실</title>
+<meta name="description" content="여러 AI 팀원이 한 원탁에 모여 토론하고 교차 검수하는 멀티 AI 협업 회의실. 무료 API 키를 연결하거나 체험 모드로 바로 시작하세요.">
+<meta name="theme-color" content="#080C14">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SyncRoom">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="./assets/css/styles.css">
+</head>
+<body>
+
+<!-- ───────── Icon sprite ───────── -->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="M9.5 14.5 4 9l5.5-5.5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.2"/><path d="M5 15H4.2A1.2 1.2 0 0 1 3 13.8V4.2A1.2 1.2 0 0 1 4.2 3h9.6A1.2 1.2 0 0 1 15 4.2V5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12.5 20H21M16.6 3.6a2.1 2.1 0 0 1 3 3L7.3 18.9 3 20l1.1-4.3Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3.5 6.5h17M9 6.5V4.2A1.2 1.2 0 0 1 10.2 3h3.6A1.2 1.2 0 0 1 15 4.2v2.3M18.5 6.5l-.9 13a1.5 1.5 0 0 1-1.5 1.4H7.9a1.5 1.5 0 0 1-1.5-1.4l-.9-13M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M4.6 4.6 6.4 6.4M17.6 17.6l1.8 1.8M2.5 12H5M19 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 4H4a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 4 17h4.5L12 21l3.5-4H20a1.5 1.5 0 0 0 1.5-1.5v-10A1.5 1.5 0 0 0 20 4Z"/><path d="M7.5 9h9M7.5 12.5h5.5"/></symbol>
+    <symbol id="i-squad" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 20.5v-1.6a4.4 4.4 0 0 1 4.4-4.4h4.2a4.4 4.4 0 0 1 4.4 4.4v1.6"/><path d="M16 4.8a3.6 3.6 0 0 1 0 6.9M17.6 14.6a4.4 4.4 0 0 1 4 4.4v1.5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.6" cy="15.4" r="4.1"/><path d="M10.7 12.3 20 3M15.5 7.5l3 3M18.2 4.8l2.6 2.6"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12.8 2.5 4.5 13.8h6.2L10 21.5l9-11.6h-6.3l.1-7.4Z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11.5M7.5 10.5 12 15l4.5-4.5M4.5 20.5h15"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6.5 9.2 17.3 4 12.1"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.8 9.5-6.8S21.5 12 21.5 12s-3.5 6.8-9.5 6.8S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 5.5A9.6 9.6 0 0 1 12 5.2c6 0 9.5 6.8 9.5 6.8a17 17 0 0 1-3.2 4M6.4 7.4A16.6 16.6 0 0 0 2.5 12s3.5 6.8 9.5 6.8a9 9 0 0 0 4.3-1.1M9.9 9.9a2.9 2.9 0 0 0 4.1 4.1"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4.5 12h15M13 5.5l6.5 6.5-6.5 6.5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13.5 4.5H19.5v6M19.5 4.5 11 13M9 6H5.5a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 5.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></symbol>
+    <symbol id="i-notes" viewBox="0 0 24 24"><path d="M8.5 3.5h7M7 5.5H5.5a1.5 1.5 0 0 0-1.5 1.5v12.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V7a1.5 1.5 0 0 0-1.5-1.5H17"/><rect x="8" y="2.5" width="8" height="4" rx="1.4"/><path d="M8 11h8M8 14.5h8M8 18h5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6M20.5 3.5V9H15"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6.5h10M18 6.5h2M4 12h4.5M12.5 12H20M4 17.5h11.5M19.5 17.5H20"/><circle cx="16" cy="6.5" r="2"/><circle cx="10.5" cy="12" r="2"/><circle cx="17.5" cy="17.5" r="2"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 24 24"><path d="M10 7H6.5A2.5 2.5 0 0 0 4 9.5V12h5.5V7ZM10 12c0 3.3-1.5 4.8-4 5.5M20 7h-3.5A2.5 2.5 0 0 0 14 9.5V12h5.5V7ZM20 12c0 3.3-1.5 4.8-4 5.5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4L12 3.5Z"/><path d="M12 10v4.2M12 17v.1"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
+  </defs>
+</svg>
+
+<div id="app" class="app">
+  <div id="scrim" class="scrim" hidden></div>
+
+  <!-- ───────── Sidebar ───────── -->
+  <aside id="sidebar" class="sidebar" aria-label="회의실 목록과 메뉴">
+    <div class="sb-brand">
+      <span class="brand-mascot" id="brandMascot" aria-hidden="true"></span>
+      <div class="brand-text">
+        <span class="brand-name">Sync<span>Room</span></span>
+        <span class="brand-sub">AI 원탁 회의실</span>
+      </div>
+      <button class="icon-btn sb-close only-mobile" id="sbClose" aria-label="메뉴 닫기"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+
+    <button class="new-room-btn" id="newRoomBtn">
+      <svg class="ic"><use href="#i-plus"/></svg><span>새 회의 열기</span><kbd>N</kbd>
+    </button>
+
+    <nav class="sb-nav" aria-label="주요 화면">
+      <button class="sb-nav-item" data-nav="chat">
+        <svg class="ic"><use href="#i-chat"/></svg><span>채팅방</span>
+      </button>
+      <button class="sb-nav-item" data-nav="squad">
+        <svg class="ic"><use href="#i-squad"/></svg><span>AI 스쿼드</span><span class="count" id="sbSquadCount">4</span>
+      </button>
+      <button class="sb-nav-item" data-nav="api">
+        <svg class="ic"><use href="#i-key"/></svg><span>API 키 설정</span><span class="status-dot" id="sbKeyDot" title="키 연결 상태"></span>
+      </button>
+    </nav>
+
+    <div class="sb-section-head"><span>회의실</span><span class="sb-rooms-count" id="roomCount"></span></div>
+    <div class="sb-rooms" id="roomList" role="list"></div>
+
+    <div class="sb-foot">
+      <div class="theme-toggle" id="themeToggle" role="group" aria-label="테마">
+        <button class="tt-opt" data-theme-opt="dark"><svg class="ic"><use href="#i-moon"/></svg>다크</button>
+        <button class="tt-opt" data-theme-opt="light"><svg class="ic"><use href="#i-sun"/></svg>라이트</button>
+      </div>
+      <p class="sb-foot-note"><svg class="ic"><use href="#i-lock"/></svg>API 키는 이 브라우저에만 저장돼요</p>
+    </div>
+  </aside>
+
+  <!-- ───────── Main column ───────── -->
+  <div class="main-col">
+    <main class="main">
+
+      <!-- ══ 채팅방 ══ -->
+      <section id="view-chat" class="view view-chat active" aria-label="채팅방">
+        <header class="chat-head">
+          <button class="icon-btn only-mobile" data-open-sb aria-label="회의실 목록 열기"><svg class="ic"><use href="#i-menu"/></svg></button>
+          <div class="chat-title-wrap">
+            <div class="chat-title-row">
+              <h1 id="chatTitle" class="chat-title">새 회의</h1>
+              <button id="renameBtn" class="icon-btn sm" aria-label="회의 이름 바꾸기"><svg class="ic"><use href="#i-edit"/></svg></button>
+            </div>
+            <div class="chat-sub">
+              <div class="avatar-stack" id="chatAvatars"></div>
+              <span id="chatMeta">원탁 멤버 4인</span>
+            </div>
+          </div>
+          <div class="chat-head-actions">
+            <span id="modeChip" class="mode-chip" title="응답 모드">데모</span>
+            <button class="icon-btn only-mobile" id="notesBtnM" aria-label="회의록"><svg class="ic"><use href="#i-notes"/></svg></button>
+            <button class="btn ghost only-desktop" id="notesBtn"><svg class="ic"><use href="#i-notes"/></svg><span>회의록</span></button>
+            <button class="btn gold" id="relayBtn"><svg class="ic"><use href="#i-spark"/></svg><span>릴레이 회의</span></button>
+          </div>
+        </header>
+
+        <div id="relayBanner" class="relay-banner" hidden>
+          <span class="rb-pulse"></span>
+          <span id="relayBannerText" class="rb-text">릴레이 회의 진행 중</span>
+          <div class="rb-progress"><i id="relayBar"></i></div>
+          <button class="btn tiny danger" id="relayStopBtn"><svg class="ic"><use href="#i-stop"/></svg>중단</button>
+        </div>
+
+        <div id="messages" class="messages" aria-live="polite"></div>
+
+        <footer class="composer-zone">
+          <div class="composer-inner">
+            <div id="quoteBar" class="quote-bar" hidden>
+              <svg class="ic"><use href="#i-quote"/></svg>
+              <div class="qb-text"><b id="quoteAuthor"></b><span id="quoteSnippet"></span></div>
+              <button class="icon-btn sm" id="quoteClear" aria-label="인용 취소"><svg class="ic"><use href="#i-x"/></svg></button>
+            </div>
+            <div id="mentionPop" class="mention-pop" hidden role="listbox" aria-label="멘션 추천"></div>
+            <div class="composer" id="composer">
+              <textarea id="input" rows="1" maxlength="4000" placeholder="안건을 적어보세요. @이름으로 팀원을 지목할 수 있어요" aria-label="메시지 입력"></textarea>
+              <button id="sendBtn" class="send-btn" aria-label="보내기"><svg class="ic"><use href="#i-arrow-up"/></svg></button>
+            </div>
+            <div class="composer-hint">
+              <span><b>@이름</b> 지목</span><span class="dot">·</span>
+              <span><b>@모두</b> 전원 토론</span><span class="dot">·</span>
+              <span>멘션 없이 보내면 팀장이 답해요</span>
+            </div>
+          </div>
+        </footer>
+      </section>
+
+      <!-- ══ AI 스쿼드 ══ -->
+      <section id="view-squad" class="view view-squad" aria-label="AI 스쿼드">
+        <div class="mobile-bar only-mobile">
+          <button class="icon-btn" data-open-sb aria-label="메뉴 열기"><svg class="ic"><use href="#i-menu"/></svg></button>
+          <span class="mobile-bar-title">AI 스쿼드</span><span class="mobile-bar-spacer"></span>
+        </div>
+        <div class="page-scroll">
+          <div class="page-inner">
+            <header class="page-head">
+              <div class="page-head-text">
+                <span class="eyebrow">AI SQUAD</span>
+                <h2>내 AI 스쿼드</h2>
+                <p>원탁에 앉은 팀원의 역할·성격·모델을 바꾸고 새 팀원을 영입하세요. 발언할수록 레벨이 올라가요.</p>
+              </div>
+              <button class="btn gold" id="addMemberBtn"><svg class="ic"><use href="#i-plus"/></svg><span>새 팀원</span></button>
+            </header>
+            <div id="squadGrid" class="squad-grid"></div>
+            <p class="squad-note"><svg class="ic"><use href="#i-spark"/></svg>레벨은 팀원이 발언할 때마다 경험치가 쌓여 올라가요. 리더(팀장)는 멘션 없는 메시지에 기본으로 답해요.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ API 키 설정 ══ -->
+      <section id="view-api" class="view view-api" aria-label="API 키 설정">
+        <div class="mobile-bar only-mobile">
+          <button class="icon-btn" data-open-sb aria-label="메뉴 열기"><svg class="ic"><use href="#i-menu"/></svg></button>
+          <span class="mobile-bar-title">API 키 설정</span><span class="mobile-bar-spacer"></span>
+        </div>
+        <div class="page-scroll">
+          <div class="page-inner">
+            <header class="page-head">
+              <div class="page-head-text">
+                <span class="eyebrow">API KEYS</span>
+                <h2>API 키 연결</h2>
+                <p>무료 키를 연결하면 실제 AI 팀원이 답해요. 키는 이 브라우저(<code>localStorage</code>)에만 저장되고 어디로도 전송되지 않아요.</p>
+              </div>
+            </header>
+
+            <div class="api-status-card" id="apiStatusCard"></div>
+            <div id="providerCards" class="provider-grid"></div>
+
+            <section class="guide" aria-labelledby="guideTitle">
+              <div class="guide-head">
+                <span class="eyebrow gold">1-MINUTE GUIDE</span>
+                <h3 id="guideTitle">무료 API 키 1분 연동 가이드</h3>
+                <p>처음이어도 괜찮아요. 아래 순서대로 누르기만 하면 1분 안에 끝나요. 세 개 중 <b>하나만</b> 연결해도 바로 실제 AI와 대화할 수 있어요.</p>
+              </div>
+              <div class="guide-tabs" id="guideTabs" role="tablist" aria-label="제공자별 가이드"></div>
+              <div class="guide-body" id="guideBody" role="tabpanel"></div>
+            </section>
+
+            <section class="danger-zone">
+              <div>
+                <h4>저장된 데이터</h4>
+                <p>대화방, 스쿼드, API 키가 이 브라우저에만 저장돼 있어요.</p>
+              </div>
+              <button class="btn ghost danger-text" id="resetBtn"><svg class="ic"><use href="#i-trash"/></svg><span>모두 초기화</span></button>
+            </section>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ───────── Bottom nav (mobile) ───────── -->
+    <nav class="bottom-nav only-mobile" aria-label="하단 탭">
+      <button class="bn-item is-active" data-nav="chat">
+        <span class="bn-ico"><svg class="ic"><use href="#i-chat"/></svg></span><span class="bn-label">채팅방</span>
+      </button>
+      <button class="bn-item" data-nav="squad">
+        <span class="bn-ico"><svg class="ic"><use href="#i-squad"/></svg></span><span class="bn-label">AI 스쿼드</span>
+      </button>
+      <button class="bn-item" data-nav="api">
+        <span class="bn-ico"><svg class="ic"><use href="#i-key"/></svg></span><span class="bn-label">API 설정</span>
+      </button>
+    </nav>
+  </div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root" aria-live="polite"></div>
+
+<script type="module" src="./assets/js/app.js"></script>
+</body>
+</html>
