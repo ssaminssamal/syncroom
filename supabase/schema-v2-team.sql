@@ -68,6 +68,11 @@ grant select (id, room_id, owner_id, name, role, emoji, color, token_prefix, sta
 revoke insert, update, delete on public.external_bots from authenticated, anon;
 grant select, insert, update, delete on public.messages to service_role;
 
+-- ── 3b. squad_members: 계정별 복합 PK ────────────────────────
+--   기본 스쿼드 id('m_lead' 등)가 계정 간에 겹치지 않도록 (owner_id, id) PK 로 변경
+alter table public.squad_members drop constraint if exists squad_members_pkey;
+alter table public.squad_members add constraint squad_members_pkey primary key (owner_id, id);
+
 -- ── 4. messages RLS: human/ai insert only ────────────────────
 drop policy if exists messages_owner_all on public.messages;
 create policy messages_owner_select on public.messages for select to authenticated using (exists (select 1 from public.rooms r where r.id = messages.room_id and r.owner_id = (select auth.uid())));

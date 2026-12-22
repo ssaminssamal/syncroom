@@ -187,7 +187,7 @@ export async function pushState(uid, { rooms = [], members = [], stats = {} }) {
   }
   const memberRows = members.map((m, i) => memberToRow(m, uid, i, stats));
   if (memberRows.length) {
-    const { error } = await c.from('squad_members').upsert(memberRows, { onConflict: 'id' });
+    const { error } = await c.from('squad_members').upsert(memberRows, { onConflict: 'owner_id,id' });
     if (error) throw error;
   }
   let sent = 0;
