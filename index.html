@@ -88,6 +88,11 @@
     <div class="sb-rooms" id="roomList" role="list"></div>
 
     <div class="sb-foot">
+      <button class="sb-account" id="accountBtn" type="button" aria-label="클라우드 계정">
+        <span class="sa-avatar"><svg class="ic"><use href="#i-user"/></svg></span>
+        <span class="sa-text"><b id="accountName">로그인</b><small id="accountSub">클라우드 동기화 · Supabase</small></span>
+        <span class="sa-dot" aria-hidden="true"></span>
+      </button>
       <div class="theme-toggle" id="themeToggle" role="group" aria-label="테마">
         <button class="tt-opt" data-theme-opt="dark"><svg class="ic"><use href="#i-moon"/></svg>다크</button>
         <button class="tt-opt" data-theme-opt="light"><svg class="ic"><use href="#i-sun"/></svg>라이트</button>
@@ -118,6 +123,8 @@
             <span id="modeChip" class="mode-chip" title="응답 모드">데모</span>
             <button class="icon-btn only-mobile" id="notesBtnM" aria-label="회의록"><svg class="ic"><use href="#i-notes"/></svg></button>
             <button class="btn ghost only-desktop" id="notesBtn"><svg class="ic"><use href="#i-notes"/></svg><span>회의록</span></button>
+            <button class="btn ghost ext-btn only-desktop" id="summonBtn"><svg class="ic"><use href="#i-spark"/></svg><span>외부 AI 소환</span></button>
+            <button class="icon-btn only-mobile" id="summonBtnM" aria-label="외부 AI 소환"><svg class="ic"><use href="#i-spark"/></svg></button>
             <button class="btn gold" id="relayBtn"><svg class="ic"><use href="#i-spark"/></svg><span>릴레이 회의</span></button>
           </div>
         </header>

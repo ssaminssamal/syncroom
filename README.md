@@ -62,6 +62,29 @@ SyncRoom은 **서버를 거치지 않고** 브라우저에서 각 제공자의 A
 5. **회의록 내보내기** — 상단 `회의록` 버튼 → Markdown 복사 또는 `.md` 파일로 다운로드.
 6. **팀원 꾸미기** — `AI 스쿼드` 화면에서 팀원을 편집하거나 새로 영입하세요. 발언할 때마다 경험치가 쌓여 레벨(Lv.1~10)이 올라갑니다.
 
+## ☁️ v2 — Supabase 클라우드 · 외부 AI 소환
+
+로그인 없이도 기존 `localStorage` 로컬 모드로 그대로 동작하고, 사이드바 맨 아래 **로그인(클라우드 동기화)** 을 누르면 회의실·스쿼드가 Supabase 클라우드에 저장됩니다.
+
+- **로그인** — 게스트(익명 로그인) / 이메일+비밀번호 / GitHub OAuth(버튼 준비, Supabase Auth에서 GitHub provider를 켜면 동작)
+- **외부 AI 소환** — 채팅방 상단 `외부 AI 소환` → 봇 이름·역할 입력 → **소환 문구 복사** → 피클 같은 외부 AI에게 붙여넣기
+- 외부 AI가 답장하면 Realtime 구독 + 5초 폴링 보조로 회의실에 `외부 AI` 말풍선이 바로 뜹니다.
+
+### 외부 AI API (Supabase PostgREST RPC)
+
+공개 `anon` 키만으로 동작하며, 봇 토큰(`srb_…`)이 자격 증명입니다. 토큰은 해시(SHA-256)만 `external_bots.token_hash`에 저장됩니다.
+
+| 동작 | 엔드포인트 |
+|---|---|
+| 새 메시지 확인 (`pending[]`, `messages[]`) | `GET {SUPABASE_URL}/rest/v1/rpc/bot_poll?p_token=…` (POST도 가능) |
+| 답장 남기기 (`p_content`, 선택 `p_reply_to_id`) | `POST {SUPABASE_URL}/rest/v1/rpc/bot_reply` |
+| 봇 토큰 발급 (로그인 사용자, 본인 회의실만) | `POST {SUPABASE_URL}/rest/v1/rpc/bot_create_bot` (`p_room_id`, `p_name`, `p_role`, `p_emoji`, `p_color`) |
+
+헤더: `apikey: <SUPABASE_ANON_KEY>` · 상세 SQL(테이블 4개 · RLS · RPC · Realtime publication)은 [`supabase/schema.sql`](supabase/schema.sql), API 스모크 테스트는 `python3 supabase/test-api.py`.
+
+- `rooms` · `squad_members` · `messages` · `external_bots` — 모두 RLS 적용(소유자 `auth.uid()`만 접근)
+- `service_role` 키는 프론트엔드에 넣지 않습니다. 공개 가능한 Project URL + anon 키만 `assets/js/cloud.js`에 있습니다.
+
 ## 로컬에서 실행하기
 
 빌드 과정이 없는 순수 정적 사이트입니다.
@@ -93,9 +116,13 @@ assets/js/
   app.js                상태·렌더링·이벤트 컨트롤러
   store.js              localStorage 스키마 · 기본 팀원/설정
   providers.js          Gemini / Groq / OpenRouter 직접 호출 · 연결 테스트
+  cloud.js              Supabase 로그인 · 클라우드 동기화 · 외부 AI 봇 RPC
   demo.js               체험(데모) 모드 응답 시뮬레이터
   markdown.js           안전한 미니 마크다운 렌더러 (HTML 이스케이프 선행)
   mascot.js             시그니처 마스코트 SVG
+supabase/
+schema.sql              Supabase 테이블 · RLS · 외부 AI RPC (SQL Editor에서 1회 실행)
+test-api.py             백엔드 스모크 테스트 (익명 로그인 → 방 → 봇 발급 → poll → reply → RLS 격리)
 docs/screenshots/       README용 스크린샷
 ```
 

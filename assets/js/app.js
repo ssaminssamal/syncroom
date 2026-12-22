@@ -11,6 +11,7 @@ import { mascotSVG } from './mascot.js';
 import { renderMarkdown, stripMd, escapeHtml } from './markdown.js';
 import { demoReply } from './demo.js';
 import { generateReply, testProvider } from './providers.js';
+import * as cloudApi from './cloud.js';
 
 // minimal runtime error collector (helps verification)
 window.__SR_ERRORS = [];
@@ -50,6 +51,7 @@ let relay = null;          // { running, total, step, done, cancelled }
 let typing = null;         // member currently typing
 let abortCtrl = null;
 let mentionState = { open: false, items: [], sel: 0, tokenStart: 0, tokenEnd: 0 };
+const cloud = { ready: false, user: null, syncing: false, channel: null, pollTimer: null, pushTimer: null, lastSyncAt: 0, error: '' };
 
 const activeRoom = () => rooms.find(r => r.id === activeRoomId) || rooms[0];
 const getLeader = () => members.find(m => m.isLeader) || members[0];
@@ -177,13 +179,15 @@ function messageHTML(m, names) {
       </div>
     </div>`;
   }
-  // AI message
+  // AI message (or external AI bot)
   const meta = m.meta || {};
+  const isExt = m.kind === 'external_bot';
   const chips = [];
   if (meta.relay) chips.push(`<span class="msg-chip demo">릴레이 ${meta.relay.i}/${meta.relay.total}</span>`);
   if (meta.summary) chips.push(`<span class="msg-chip demo">최종 요약</span>`);
-  chips.push(meta.demo ? `<span class="msg-chip demo">데모</span>` : `<span class="msg-chip live">${esc(PROVIDERS[meta.provider]?.short || meta.provider || 'API')}</span>`);
-  return `<div class="msg msg-ai" data-id="${m.id}" style="--mc:${m.authorColor || '#4D93FF'}">
+  if (isExt) chips.push(`<span class="msg-chip ext">외부 AI</span>`);
+  else chips.push(meta.demo ? `<span class="msg-chip demo">데모</span>` : `<span class="msg-chip live">${esc(PROVIDERS[meta.provider]?.short || meta.provider || 'API')}</span>`);
+  return `<div class="msg msg-ai ${isExt ? 'msg-ext' : ''}" data-id="${m.id}" style="--mc:${m.authorColor || '#4D93FF'}">
     ${avatarHTML(m)}
     <div class="msg-main">
       <div class="msg-head">
@@ -304,6 +308,7 @@ function pushMessage(m) {
   renderSidebar();
   if (currentView === 'squad') renderSquad();
   updateChatHeader();
+  cloudQueuePush();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -531,14 +536,14 @@ function stopRelay() {
 }
 
 function buildDemoHistory(room) {
-  return room.messages.filter(m => m.kind === 'user' || m.kind === 'ai').slice(-16).map(m => {
+  return room.messages.filter(m => ['user', 'ai', 'external_bot'].includes(m.kind)).slice(-16).map(m => {
     if (m.kind === 'user') return { kind: 'user', name: '나', text: m.text };
     const mm = members.find(x => x.id === m.authorId);
     return { kind: 'ai', name: m.authorName, role: m.authorRole, isLeader: !!mm?.isLeader, text: m.text };
   });
 }
 function buildProviderHistory(room) {
-  return room.messages.filter(m => m.kind === 'user' || m.kind === 'ai').slice(-18).map(m => {
+  return room.messages.filter(m => ['user', 'ai', 'external_bot'].includes(m.kind)).slice(-18).map(m => {
     if (m.kind === 'user') return { kind: 'user', text: m.text, quote: m.quote };
     return { kind: 'ai', name: m.authorName, role: m.authorRole, text: m.text, quote: m.quote };
   });
@@ -893,6 +898,7 @@ function openMemberModal(id = null) {
     else members.push({ id: uid('m'), createdAt: Date.now(), ...fields });
     if (!members.some(x => x.isLeader)) members[0].isLeader = true;
     saveMembers(members);
+    cloudQueuePush();
     closeModal();
     renderSquad(); updateChatHeader(); renderSidebar();
     if (!activeRoom().messages.length) renderMessages(false);
@@ -913,6 +919,8 @@ function deleteMember(id) {
       members = members.filter(x => x.id !== id);
       if (wasLeader && members.length) members[0].isLeader = true;
       saveMembers(members);
+      cloudApi.deleteCloudMember(id).catch(() => {});
+      cloudQueuePush();
       renderSquad(); updateChatHeader(); renderSidebar();
       if (!activeRoom().messages.length) renderMessages(false);
       toast(`${josa(m.name, '을를')} 스쿼드에서 내보냈어요`);
@@ -1060,6 +1068,7 @@ function createRoom() {
   rooms.push(r);
   activeRoomId = r.id;
   saveRooms(rooms); saveActive(r.id);
+  cloudQueuePush();
   currentQuote = null; renderQuoteBar(); hideMention();
   setView('chat'); renderSidebar(); updateChatHeader(); renderMessages(true);
   setTimeout(() => $('#input')?.focus(), 100);
@@ -1072,6 +1081,7 @@ function switchRoom(id) {
   currentQuote = null; renderQuoteBar(); hideMention();
   typing = null;
   setView('chat'); renderSidebar(); updateChatHeader(); renderMessages(true);
+  subscribeActiveRoom();
 }
 
 function deleteRoom(id) {
@@ -1087,6 +1097,8 @@ function deleteRoom(id) {
       rooms = rooms.filter(x => x.id !== id);
       if (activeRoomId === id) { activeRoomId = rooms[0].id; saveActive(activeRoomId); }
       saveRooms(rooms);
+      cloudApi.deleteCloudRoom(id).catch(() => {});
+      cloudQueuePush(200);
       renderSidebar(); updateChatHeader(); renderMessages(true);
       toast('회의실을 삭제했어요');
     },
@@ -1107,7 +1119,7 @@ function startTitleEdit() {
     if (done) return; done = true;
     if (save) {
       const v = input.value.trim();
-      if (v) { room.title = v; room.updatedAt = Date.now(); saveRooms(rooms); }
+      if (v) { room.title = v; room.updatedAt = Date.now(); saveRooms(rooms); cloudQueuePush(); }
     }
     const nh = document.createElement('h1');
     nh.id = 'chatTitle'; nh.className = 'chat-title'; nh.textContent = room.title || '새 회의';
@@ -1189,6 +1201,11 @@ function bindEvents() {
   $('#notesBtnM').addEventListener('click', openNotesModal);
   $('#relayBtn').addEventListener('click', openRelayModal);
   $('#relayStopBtn').addEventListener('click', stopRelay);
+
+  // cloud account + external AI summon
+  $('#accountBtn').addEventListener('click', () => { if (cloud.user) openAccountModal(); else openAuthModal(); });
+  $('#summonBtn').addEventListener('click', openSummonModal);
+  $('#summonBtnM').addEventListener('click', openSummonModal);
 
   // messages
   $('#messages').addEventListener('click', (e) => {
@@ -1326,6 +1343,315 @@ function bindEvents() {
 }
 
 // ═══════════════════════════════════════════════════════════
+//  Cloud (Supabase) — account · sync · external AI summon
+// ═══════════════════════════════════════════════════════════
+function renderAccount() {
+  const btn = $('#accountBtn');
+  if (!btn) return;
+  const u = cloud.user;
+  let name = '로그인', sub = cloud.error ? '클라우드 연결 확인 필요' : '클라우드 동기화 · Supabase';
+  if (u) {
+    name = u.is_anonymous ? '게스트 (익명 계정)' : (u.email || '로그인됨');
+    sub = cloud.lastSyncAt ? `클라우드 동기화됨 · ${relTime(cloud.lastSyncAt)}` : '클라우드 동기화 중…';
+  }
+  $('#accountName').textContent = name;
+  $('#accountSub').textContent = sub;
+  btn.classList.toggle('is-on', !!u);
+}
+
+async function cloudBoot() {
+  try {
+    const session = await cloudApi.getSession();
+    cloud.ready = true;
+    cloudApi.onAuthChange((s) => { handleSession(s); });
+    await handleSession(session);
+  } catch (err) {
+    cloud.error = err?.message || String(err);
+    renderAccount();
+  }
+}
+
+async function handleSession(session) {
+  const uid = session?.user?.id || null;
+  const prev = cloud.user?.id || null;
+  cloud.user = session?.user || null;
+  renderAccount();
+  if (uid && uid !== prev) await enterCloudMode();
+  if (!uid && prev) exitCloudMode();
+}
+
+function exitCloudMode() {
+  if (cloud.channel) { cloudApi.removeChannel(cloud.channel); cloud.channel = null; }
+  clearInterval(cloud.pollTimer); cloud.pollTimer = null;
+  clearTimeout(cloud.pushTimer); cloud.pushTimer = null;
+}
+
+async function enterCloudMode() {
+  await syncFromCloud();
+  subscribeActiveRoom();
+  startPollFallback();
+}
+
+async function syncFromCloud() {
+  if (!cloud.user || cloud.syncing) return;
+  cloud.syncing = true;
+  try {
+    const remote = await cloudApi.pullState(cloud.user.id);
+    if (!remote.rooms.length) {
+      // 첫 클라우드 저장: 이 브라우저의 로컬 데이터를 그대로 올린다
+      await cloudApi.pushState(cloud.user.id, { rooms, members, stats });
+      cloud.lastSyncAt = Date.now();
+    } else {
+      const localById = new Map(rooms.map(r => [r.id, r]));
+      const merged = [];
+      for (const rr of remote.rooms) {
+        const remoteMsgs = (remote.messagesByRoom[rr.id] || []).map(cloudApi.rowToLocalMessage).filter(Boolean);
+        const cloudUpdated = Date.parse(rr.updated_at) || 0;
+        const lr = localById.get(rr.id);
+        if (!lr) {
+          merged.push({ id: rr.id, title: rr.title || '새 회의', createdAt: Date.parse(rr.created_at) || Date.now(), updatedAt: cloudUpdated || Date.now(), messages: remoteMsgs });
+        } else {
+          const map = new Map(remoteMsgs.map(m => [m.id, m]));
+          for (const lm of lr.messages) if (lm.kind !== 'error' && !map.has(lm.id)) map.set(lm.id, lm);
+          lr.messages = [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+          if (cloudUpdated > (lr.updatedAt || 0) + 1000 && rr.title) lr.title = rr.title;
+          lr.updatedAt = Math.max(lr.updatedAt || 0, cloudUpdated);
+          merged.push(lr);
+          localById.delete(rr.id);
+        }
+      }
+      for (const lr of localById.values()) merged.push(lr);
+      rooms = merged;
+      if (!rooms.some(r => r.id === activeRoomId)) activeRoomId = rooms[0].id;
+      if (remote.members.length) members = remote.members.map(cloudApi.rowToLocalMember);
+      saveRooms(rooms); saveMembers(members); saveActive(activeRoomId);
+      cloud.lastSyncAt = Date.now();
+      renderSidebar(); updateChatHeader(); renderMessages(true); renderSquad();
+      await cloudApi.pushState(cloud.user.id, { rooms, members, stats });
+    }
+    cloud.error = '';
+  } catch (err) {
+    cloud.error = err?.message || String(err);
+    console.warn('[cloud] sync failed', err);
+  } finally {
+    cloud.syncing = false;
+    renderAccount();
+  }
+}
+
+function subscribeActiveRoom() {
+  if (!cloud.user) return;
+  if (cloud.channel) { cloudApi.removeChannel(cloud.channel); cloud.channel = null; }
+  cloud.channel = cloudApi.subscribeRoom(activeRoomId, (row) => { applyRemoteRow(row); });
+}
+
+/** 클라우드에서 새로 들어온 메시지 행을 로컬 회의실에 반영 (중복 id 무시) */
+function applyRemoteRow(row) {
+  if (!row || !row.room_id) return false;
+  const room = rooms.find(r => r.id === row.room_id);
+  if (!room) return false;
+  if (room.messages.some(m => m.id === row.id)) return false;
+  const m = cloudApi.rowToLocalMessage(row);
+  if (!m) return false;
+  if (room.id === activeRoomId) {
+    pushMessage(m); // DOM 추가 + 저장 + 사이드바 갱신 + (멱등) 클라우드 업서트
+  } else {
+    room.messages.push(m);
+    room.updatedAt = Math.max(room.updatedAt || 0, Date.now());
+    saveRooms(rooms);
+    renderSidebar();
+  }
+  return true;
+}
+
+function startPollFallback() {
+  clearInterval(cloud.pollTimer);
+  // Realtime 보조: 5초마다 최근 메시지를 가볍게 확인해 새 메시지가 있으면 반영
+  cloud.pollTimer = setInterval(async () => {
+    if (!cloud.user || document.hidden || !activeRoomId) return;
+    try {
+      const rows = await cloudApi.fetchRecentMessages(activeRoomId, 20);
+      rows.forEach(r => applyRemoteRow(r));
+    } catch { /* offline — next tick retries */ }
+  }, 5000);
+}
+
+function cloudQueuePush(delay = 900) {
+  if (!cloud.user) return;
+  clearTimeout(cloud.pushTimer);
+  cloud.pushTimer = setTimeout(async () => {
+    if (!cloud.user) return;
+    try {
+      await cloudApi.pushState(cloud.user.id, { rooms, members, stats });
+      cloud.lastSyncAt = Date.now(); cloud.error = '';
+    } catch (err) {
+      cloud.error = err?.message || String(err);
+    }
+    renderAccount();
+  }, delay);
+}
+
+async function pushCloudNow() {
+  if (!cloud.user) return false;
+  clearTimeout(cloud.pushTimer);
+  await cloudApi.pushState(cloud.user.id, { rooms, members, stats });
+  cloud.lastSyncAt = Date.now(); cloud.error = '';
+  renderAccount();
+  return true;
+}
+
+function openAuthModal() {
+  openModal(`<div class="modal-head"><div><h3>클라우드 연결</h3><p>로그인하면 회의실과 스쿼드를 Supabase 클라우드에 저장하고 외부 AI를 소환할 수 있어요.</p></div><button class="icon-btn" data-close-modal aria-label="닫기"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="modal-body">
+      <button class="btn primary" type="button" id="authGuestBtn"><svg class="ic"><use href="#i-user"/></svg>게스트로 바로 시작 (익명 로그인)</button>
+      <p class="form-hint">계정 없이 바로 클라우드 동기화를 써볼 수 있어요. 이 브라우저에 게스트 세션이 저장돼요.</p>
+      <div class="auth-or">이메일로 로그인</div>
+      <div class="form-row">
+        <div class="form-field" style="flex:1 1 200px"><label for="authEmail">이메일</label><input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com"></div>
+        <div class="form-field" style="flex:1 1 160px"><label for="authPass">비밀번호</label><input id="authPass" type="password" autocomplete="current-password" placeholder="6자 이상"></div>
+      </div>
+      <div class="auth-row">
+        <button class="btn ghost" type="button" id="authLoginBtn">로그인</button>
+        <button class="btn ghost" type="button" id="authSignupBtn">회원가입</button>
+      </div>
+      <div class="auth-or">또는</div>
+      <button class="btn ghost" type="button" id="authGithubBtn"><svg class="ic"><use href="#i-external"/></svg>GitHub로 로그인</button>
+      <p class="form-err" id="authErr" hidden></p>
+    </div>`);
+  const showErr = (msg) => { const el = $('#authErr'); if (el) { el.hidden = false; el.textContent = msg; } };
+  $('#authGuestBtn').onclick = async () => {
+    const b = $('#authGuestBtn'); b.disabled = true; b.textContent = '연결 중…';
+    try { await cloudApi.signInGuest(); closeModal(); toast('게스트 계정으로 클라우드에 연결했어요'); }
+    catch (err) { b.disabled = false; b.textContent = '게스트로 바로 시작 (익명 로그인)'; showErr(err?.message || String(err)); }
+  };
+  const creds = () => ({ email: $('#authEmail').value.trim(), pass: $('#authPass').value });
+  $('#authLoginBtn').onclick = async () => {
+    const { email, pass } = creds();
+    if (!email || !pass) return showErr('이메일과 비밀번호를 입력해 주세요.');
+    try { await cloudApi.signInEmail(email, pass); closeModal(); toast('로그인했어요. 클라우드와 동기화합니다'); }
+    catch (err) { showErr(err?.message || String(err)); }
+  };
+  $('#authSignupBtn').onclick = async () => {
+    const { email, pass } = creds();
+    if (!email || !pass) return showErr('이메일과 비밀번호를 입력해 주세요.');
+    try {
+      const r = await cloudApi.signUpEmail(email, pass);
+      if (r.needsConfirm) showErr('가입 확인 메일을 보냈어요. 메일함에서 확인 링크를 누른 뒤 로그인해 주세요.');
+      else { closeModal(); toast('회원가입 완료! 클라우드와 동기화합니다'); }
+    } catch (err) { showErr(err?.message || String(err)); }
+  };
+  $('#authGithubBtn').onclick = async () => {
+    try { await cloudApi.signInGithub(); }
+    catch (err) { showErr((err?.message || String(err)) + ' — Supabase Auth에서 GitHub provider를 켜야 동작해요.'); }
+  };
+}
+
+function openAccountModal() {
+  const u = cloud.user;
+  if (!u) return;
+  openModal(`<div class="modal-head"><div><h3>클라우드 계정</h3><p>${esc(u.is_anonymous ? '게스트(익명) 계정' : (u.email || '로그인됨'))}</p></div><button class="icon-btn" data-close-modal aria-label="닫기"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="modal-body">
+      <p class="form-hint">user id: <code>${esc(u.id)}</code></p>
+      <p class="form-hint">회의실 ${rooms.length}개 · 팀원 ${members.length}명 · 마지막 동기화 ${cloud.lastSyncAt ? esc(fmtDateTime(cloud.lastSyncAt)) : '—'}</p>
+      <p class="form-hint">로그아웃해도 이 브라우저의 로컬 데이터는 그대로 남아요.</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" id="acctSyncBtn"><svg class="ic"><use href="#i-refresh"/></svg>지금 동기화</button>
+      <button class="btn ghost danger-text" type="button" id="acctOutBtn">로그아웃</button>
+    </div>`);
+  $('#acctSyncBtn').onclick = async () => {
+    try { await pushCloudNow(); toast('클라우드에 저장했어요'); } catch (e) { toast('동기화 실패: ' + (e?.message || e)); }
+  };
+  $('#acctOutBtn').onclick = async () => { await cloudApi.signOut(); closeModal(); toast('로그아웃했어요'); };
+}
+
+function openSummonModal() {
+  if (!cloud.user) {
+    toast('외부 AI 소환은 클라우드 로그인 후에 쓸 수 있어요');
+    openAuthModal();
+    return;
+  }
+  openModal(`<div class="modal-head"><div><h3>외부 AI 소환</h3><p>봇 연결 문구를 복사해 피클 같은 외부 AI에게 붙여넣으면 이 회의실에 답장해요.</p></div><button class="icon-btn" data-close-modal aria-label="닫기"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-field" style="flex:1 1 180px"><label for="summonName">봇 이름</label><input id="summonName" type="text" maxlength="40" value="피클" autocomplete="off"></div>
+        <div class="form-field" style="flex:1 1 220px"><label for="summonRole">역할</label><input id="summonRole" type="text" maxlength="80" value="외부 AI 팀장" autocomplete="off"></div>
+      </div>
+      <div><button class="btn primary" type="button" id="summonGo"><svg class="ic"><use href="#i-spark"/></svg>소환 문구 만들기</button></div>
+      <p class="form-err" id="summonErr" hidden></p>
+      <div id="summonResult"></div>
+      <div class="auth-or">이 회의실의 외부 AI</div>
+      <div class="summon-list" id="summonBots"><p class="form-hint">불러오는 중…</p></div>
+    </div>`, { wide: true });
+  $('#summonGo').onclick = async () => {
+    const errEl = $('#summonErr'); errEl.hidden = true;
+    const name = $('#summonName').value.trim() || '피클';
+    const role = $('#summonRole').value.trim();
+    const btn = $('#summonGo'); btn.disabled = true;
+    try {
+      await pushCloudNow(); // 회의실이 클라우드에 있어야 봇을 만들 수 있어요
+      const res = await cloudApi.createBot(activeRoom().id, { name, role, emoji: '🤖', color: '#A78BFA' });
+      showSummonResult(res.bot, res.token);
+      await loadSummonBots();
+    } catch (err) {
+      errEl.hidden = false; errEl.textContent = err?.message || String(err);
+    } finally { btn.disabled = false; }
+  };
+  loadSummonBots();
+}
+
+function showSummonResult(bot, token) {
+  const room = activeRoom();
+  const text = cloudApi.buildSummonPrompt({ bot, token, roomId: room.id, roomTitle: room.title });
+  const host = $('#summonResult');
+  if (!host) return;
+  host.innerHTML = `<div class="summon-card">
+    <h4>${esc(bot.emoji || '🤖')} ${esc(bot.name)} 소환 문구가 준비됐어요</h4>
+    <p>아래 문구를 통째로 복사해서 <b>피클(외부 AI)</b>에게 붙여넣으세요. 외부 AI가 <code>bot_poll</code>로 메시지를 읽고 <code>bot_reply</code>로 답장을 남기면 이 회의실에 바로 나타나요.</p>
+    <textarea id="summonText" readonly spellcheck="false">${esc(text)}</textarea>
+    <div class="sc-actions">
+      <button class="btn primary" type="button" id="summonCopyBtn"><svg class="ic"><use href="#i-copy"/></svg>소환 문구 복사</button>
+      <span class="summon-token">토큰은 지금 한 번만 보여요 · ${esc(bot.token_prefix)}…</span>
+    </div>
+  </div>`;
+  $('#summonCopyBtn').onclick = async () => {
+    const ok = await copyText(text);
+    toast(ok ? '소환 문구를 복사했어요 — 외부 AI에게 붙여넣어 주세요' : '복사에 실패했어요. 문구를 길게 눌러 복사해 주세요');
+  };
+}
+
+async function loadSummonBots() {
+  const host = $('#summonBots');
+  if (!host) return;
+  try {
+    const bots = await cloudApi.listBots(activeRoomId);
+    if (!bots.length) {
+      host.innerHTML = `<p class="form-hint">아직 연결된 외부 AI가 없어요. 위에서 첫 외부 AI를 소환해 보세요.</p>`;
+      return;
+    }
+    host.innerHTML = bots.map(b => `<div class="summon-bot" style="--mc:${esc(b.color || '#A78BFA')}">
+      <span class="sb-emoji">${esc(b.emoji || '🤖')}</span>
+      <span><b>${esc(b.name)}</b> <small>${esc(b.role || '외부 AI')}</small></span>
+      <span class="sb-meta">${b.is_active ? '활성' : '중지됨'} · ${esc(b.token_prefix)}…<br>${b.last_reply_at ? '마지막 답장 ' + esc(fmtDateTime(Date.parse(b.last_reply_at))) : '답장 기록 없음'}</span>
+      <button class="btn tiny ghost danger-text" type="button" data-del-bot="${esc(b.id)}" title="연결 삭제" aria-label="연결 삭제"><svg class="ic"><use href="#i-trash"/></svg></button>
+    </div>`).join('');
+    host.querySelectorAll('[data-del-bot]').forEach(btn => {
+      btn.onclick = () => confirmModal({
+        title: '외부 AI 연결을 삭제할까요?',
+        desc: '이 봇 토큰은 바로 쓸 수 없게 돼요. 지난 답장은 회의실에 남아요.',
+        okLabel: '삭제',
+        onOk: async () => {
+          try { await cloudApi.deleteBot(btn.dataset.delBot); toast('외부 AI 연결을 삭제했어요'); } catch (e) { toast('삭제 실패: ' + (e?.message || e)); }
+          openSummonModal();
+        },
+      });
+    });
+  } catch (err) {
+    host.innerHTML = `<p class="form-err">${esc(err?.message || String(err))}</p>`;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
 //  Init
 // ═══════════════════════════════════════════════════════════
 function init() {
@@ -1340,6 +1666,7 @@ function init() {
   bindEvents();
   updateComposerState();
   renderQuoteBar();
+  cloudBoot();
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
