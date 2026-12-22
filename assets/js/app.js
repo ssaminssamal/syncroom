@@ -6,6 +6,7 @@ import {
   loadSettings, saveSettings, loadMembers, saveMembers,
   loadRooms, saveRooms, loadActive, saveActive,
   loadStats, saveStats, loadGuideTab, saveGuideTab, clearAll, levelInfo, josa,
+  loadOnboarded, saveOnboarded,
 } from './store.js';
 import { mascotSVG } from './mascot.js';
 import { renderMarkdown, stripMd, escapeHtml } from './markdown.js';
@@ -53,6 +54,86 @@ let abortCtrl = null;
 let mentionState = { open: false, items: [], sel: 0, tokenStart: 0, tokenEnd: 0 };
 const cloud = { ready: false, user: null, syncing: false, channel: null, pollTimer: null, pushTimer: null, lastSyncAt: 0, error: '' };
 
+// v2.1 — one-click connect state
+let extBots = [];              // active room's external bots (from cloud)
+const botTokens = new Map();   // botId → sr_bot_ token (memory only, until page reload)
+let pendingSummon = null;      // preset to run right after login
+let summonCtx = null;          // summon card modal state
+let summonPollTimer = null;
+let modalCloseHook = null;
+let extRefreshTimer = null;
+let bannerDismissed = false;
+let unreadCount = 0;
+let obStep = 0;
+
+// v2.1 — one-click AI connect presets (AI델꼬 팀 확정안 반영)
+const EXT_PRESETS = [
+  {
+    id: 'pickle', name: '피클', role: '총괄 팀장', emoji: '🥒', color: '#45E0A0',
+    where: '피클 앱의 1:1 비서 채팅창에 붙여넣기',
+    guide: [
+      '[소환 문구 복사]를 누르면 문구가 클립보드에 담겨요.',
+      '피클 앱에서 나와의 1:1 비서 채팅창을 열고, 그대로 붙여넣어 전송하세요.',
+      '1분 안에 연결돼요. [연결 확인 (/me)]을 눌러 상태를 확인하세요.',
+    ],
+    note: '공개 채팅방이나 다른 사람에게는 보내지 마세요.',
+  },
+  {
+    id: 'muse', name: '뮤즈', role: '기획 · UX 파트너', emoji: '🎨', color: '#F472B6',
+    where: '뮤즈의 프라이빗 채팅창에 붙여넣기',
+    guide: [
+      '[소환 문구 복사]를 누르면 문구가 클립보드에 담겨요.',
+      '뮤즈가 열려 있는 프라이빗 채팅창에 붙여넣고 보내세요. 열쇠를 따로 묻는다면 비밀 입력란에만 넣으세요.',
+      '1분 안에 연결돼요. [연결 확인 (/me)]을 눌러 상태를 확인하세요.',
+    ],
+    note: '열쇠를 일반 채팅에 올리지 말고, 열쇠 입력란이 없으면 거기서 멈추세요.',
+  },
+  {
+    id: 'openclaw', name: '오픈클로·코워크', role: '실행형 외부 에이전트', emoji: '🦞', color: '#38BDF8',
+    where: 'HTTP 실행이 되는 프라이빗 에이전트 세션에 붙여넣기',
+    guide: [
+      '[소환 문구 복사]를 누르면 문구가 클립보드에 담겨요.',
+      '외부 HTTP 요청을 실행할 수 있는 프라이빗 에이전트 세션(오픈클로·클로드 코워크 등)에 붙여넣고 실행하세요.',
+      '1분 안에 연결돼요. [연결 확인 (/me)]을 눌러 상태를 확인하세요.',
+    ],
+    note: '파일·터미널 실행 권한이 있는 프라이빗 환경에서만 동작해요.',
+  },
+  {
+    id: 'custom', name: '커스텀 에이전트', role: '이름·역할 직접 정하기', emoji: '🧩', color: '#A78BFA', custom: true,
+    where: '실행 가능한 프라이빗 채팅창에 붙여넣기',
+    guide: [
+      '[소환 문구 복사]를 누르면 문구가 클립보드에 담겨요.',
+      'HTTP 요청을 보낼 수 있는 실행 가능한 프라이빗 채팅창에 붙여넣으세요.',
+      '1분 안에 연결돼요. [연결 확인 (/me)]을 눌러 상태를 확인하세요.',
+    ],
+    note: '일반 웹 챗(HTTP 요청 불가)은 자동 연결되지 않아요.',
+  },
+];
+
+const API_PRESETS = [
+  {
+    id: 'bui', title: '부이 스타일 크리에이터', name: '부이', role: '크리에이터 · 카피·아이디어', emoji: '⚡', color: '#FFD166',
+    provider: 'openrouter', desc: '2초 훅·제목·카피를 3안으로 뽑아주는 크리에이터', tagline: '“첫 줄에서 시선을 잡는 카피 메이커”',
+    prompt: "너는 '부이'다. 회의 안건에 대해 클릭을 부르는 훅, 제목, 카피, 슬로건을 만든다. 첫 문장에서 시선을 잡고, 2~3개의 카피 안을 제시한 뒤 하나를 추천한다. 과장된 거짓 약속이나 확인되지 않은 수치는 쓰지 않는다. 3~6줄의 짧은 마크다운으로 답한다.",
+  },
+  {
+    id: 'kiring', title: '키링 스타일 팩트체커', name: '키링', role: '팩트체커 · 출처·수치 검증', emoji: '🔎', color: '#38BDF8',
+    provider: 'groq', desc: '공식 출처와 추정을 갈라내고 수치를 검증하는 팩트체커', tagline: '“출처 없는 숫자는 통과시키지 않아요”',
+    prompt: "너는 '키링'이다. 모든 주장에서 공식 출처로 확인된 사실과 추정·루머를 갈라낸다. 숫자·날짜·조건은 기준일과 출처를 함께 적고, 확인되지 않은 값은 '확인 필요'로 표시한다. 3~6줄의 짧은 마크다운으로 답한다.",
+  },
+  {
+    id: 'researcher', title: '리서처 스타일 요약가', name: '리서처', role: '자료조사 · 요약', emoji: '🧠', color: '#45E0A0',
+    provider: 'gemini', desc: '배경·개념·비교 기준을 빠짐없이 정리하는 리서처', tagline: '“아는 것과 모르는 것을 나눠 정리해요”',
+    prompt: "너는 '리서처'다. 안건에 필요한 배경·개념·비교 기준을 빠짐없이 정리하고, 조사가 더 필요한 질문을 뽑는다. 아는 것과 모르는 것을 구분해 3~6줄의 짧은 마크다운으로 답한다.",
+  },
+];
+
+const ONBOARDING = [
+  { icon: 'squad', title: '여러 AI가 한 테이블에', desc: '서로 다른 AI들이 한 방에서 의견을 나누고, 결론은 팀장이 정리해 줘요. 무료 키가 없어도 데모로 먼저 체험할 수 있어요.' },
+  { icon: 'spark', title: '내 AI도 부르기', desc: '쓰던 AI에게 문구만 붙여넣으면 합류해요. AI 스쿼드의 원클릭 AI 연결에서 외부 AI는 소환 문구를 복사해 붙여넣고, 무료 API AI는 버튼 한 번으로 스쿼드에 합류시켜요.' },
+  { icon: 'lock', title: '열쇠는 내 것', desc: 'API 키는 이 기기에만 저장돼요. 연결 열쇠는 한 번만 보여 드리고, 서버에는 확인용 해시만 저장돼요. 언제든 연결을 끊을 수 있어요.' },
+];
+
 const activeRoom = () => rooms.find(r => r.id === activeRoomId) || rooms[0];
 const getLeader = () => members.find(m => m.isLeader) || members[0];
 const memberNames = () => members.map(m => m.name);
@@ -77,10 +158,16 @@ function setView(v) {
   currentView = v;
   $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
   $$('[data-nav]').forEach(b => b.classList.toggle('is-active', b.dataset.nav === v));
-  if (v === 'squad') renderSquad();
+  if (v === 'squad') { renderSquad(); loadExtBots(); startExtRefresh(); } else stopExtRefresh();
   if (v === 'api') renderApi();
   closeSidebar();
 }
+
+function startExtRefresh() {
+  stopExtRefresh();
+  extRefreshTimer = setInterval(() => { if (currentView === 'squad' && !document.hidden) loadExtBots({ silent: true }); }, 10000);
+}
+function stopExtRefresh() { if (extRefreshTimer) { clearInterval(extRefreshTimer); extRefreshTimer = null; } }
 
 function openSidebar() {
   const sb = $('#sidebar'), sc = $('#scrim');
@@ -244,13 +331,31 @@ function welcomeHTML() {
     <div class="starter-grid">
       ${starters.map(s => `<button class="starter" data-starter="${esc(s.text)}"><span class="st-ico"><svg class="ic"><use href="#i-${s.icon}"/></svg></span><span>${esc(s.text)}</span><svg class="ic st-arrow"><use href="#i-arrow-right"/></svg></button>`).join('')}
     </div>
-    <p class="welcome-note">지금은 <b>체험(데모) 모드</b>로 키 없이도 대화를 굴려볼 수 있어요 · <button class="link-btn" data-goto="api">무료 API 키 연결하기</button></p>
+    <p class="welcome-note">지금은 <b>체험(데모) 모드</b>로 키 없이도 대화를 굴려볼 수 있어요 · <button class="link-btn" data-goto="api">무료 API 키 연결하기</button> · <button class="link-btn" data-onboard-replay type="button">처음 안내 다시 보기</button></p>
   </div>`;
 }
 
 function scrollBottom() {
   const box = $('#messages');
   requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+}
+
+function isNearBottom() {
+  const box = $('#messages');
+  if (!box) return true;
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+}
+function showNewMsgPill(n) {
+  unreadCount = n;
+  const p = $('#newMsgPill');
+  if (!p) return;
+  p.hidden = false;
+  p.innerHTML = `<span>새 메시지 ${n}개</span> ↓`;
+}
+function clearNewMsgPill() {
+  unreadCount = 0;
+  const p = $('#newMsgPill');
+  if (p) p.hidden = true;
 }
 
 function renderMessages(scroll = true) {
@@ -263,7 +368,7 @@ function renderMessages(scroll = true) {
     box.innerHTML = `<div class="msg-list" id="msgList">${room.messages.map(m => messageHTML(m, names)).join('')}</div>`;
     if (typing) setTyping(typing);
   }
-  if (scroll) scrollBottom();
+  if (scroll) { scrollBottom(); clearNewMsgPill(); }
 }
 
 function ensureList() {
@@ -287,13 +392,14 @@ function setTyping(member) {
   scrollBottom();
 }
 
-function pushMessage(m) {
+function pushMessage(m, opts = {}) {
   const room = activeRoom();
   room.messages.push(m);
   room.updatedAt = Date.now();
   saveRooms(rooms);
   const box = $('#messages');
   const list = box.querySelector('#msgList');
+  const stick = opts.stick !== undefined ? opts.stick : isNearBottom();
   if (!list) {
     renderMessages(true);
   } else {
@@ -303,7 +409,8 @@ function pushMessage(m) {
     const nodes = [...list.querySelectorAll('.msg:not(.typing)')];
     nodes.forEach(n => n.classList.remove('is-new'));
     nodes[nodes.length - 1]?.classList.add('is-new');
-    scrollBottom();
+    if (stick) { scrollBottom(); clearNewMsgPill(); }
+    else if (opts.countUnread !== false) showNewMsgPill(unreadCount + 1);
   }
   renderSidebar();
   if (currentView === 'squad') renderSquad();
@@ -378,6 +485,10 @@ function updateMention() {
   for (const mb of members) {
     if (mb.name.toLowerCase().includes(q.toLowerCase())) items.push({ type: 'member', id: mb.id, name: mb.name, role: mb.role, emoji: mb.emoji, avatar: mb.avatar, color: mb.color });
   }
+  for (const b of extBots) {
+    if (b.status === 'revoked') continue;
+    if (String(b.name || '').toLowerCase().includes(q.toLowerCase())) items.push({ type: 'ext', id: b.id, name: b.name, role: '외부 AI', emoji: b.emoji, avatar: 'emoji', color: b.color });
+  }
   if (!items.length) { hideMention(); return; }
   mentionState = { open: true, items, sel: 0, tokenStart, tokenEnd: pos };
   renderMention();
@@ -389,7 +500,7 @@ function renderMention() {
   pop.innerHTML = `<div class="mp-head">MENTION · ↑↓ 이동 · Enter 확인</div>` + mentionState.items.map((it, i) => {
     const isAll = it.type === 'all';
     const av = isAll ? '📣' : it.avatar === 'mascot' ? mascotSVG() : esc(it.emoji || '🙂');
-    return `<button type="button" class="mp-item ${i === mentionState.sel ? 'is-sel' : ''} ${isAll ? 'mp-all' : ''}" role="option" data-mp="${i}">
+    return `<button type="button" class="mp-item ${i === mentionState.sel ? 'is-sel' : ''} ${isAll ? 'mp-all' : ''} ${it.type === 'ext' ? 'mp-ext' : ''}" role="option" data-mp="${i}">
       <span class="mp-av" style="--mc:${it.color || '#4D93FF'}">${av}</span>
       <span class="mp-name">@${esc(it.name)}</span>
       <span class="mp-role">${esc(it.role || '')}</span>
@@ -418,6 +529,8 @@ function resolveTargets(text) {
   if (/@(?:모두|전원)|@(?:all|everyone)(?![A-Za-z])/i.test(text)) return { type: 'all' };
   const mentioned = members.filter(m => new RegExp('@' + escapeRegExp(m.name) + '(?![가-힣A-Za-z0-9_])').test(text));
   if (mentioned.length) return { type: 'some', members: mentioned };
+  const extMentioned = extBots.filter(b => b.status !== 'revoked' && new RegExp('@' + escapeRegExp(b.name) + '(?![가-힣A-Za-z0-9_])').test(text));
+  if (extMentioned.length) return { type: 'ext', bots: extMentioned };
   return { type: 'default' };
 }
 
@@ -465,6 +578,8 @@ async function onUserSend(text) {
     } finally {
       busy = false; updateBusyUI();
     }
+  } else if (targets.type === 'ext') {
+    toast(`${targets.bots.map(b => b.name).join(', ')}에게 보냈어요 — 외부 AI는 1분 안에 답장해요`);
   } else {
     const leader = getLeader();
     if (leader) {
@@ -611,6 +726,7 @@ async function respondAs(member, mode = 'normal', opts = {}) {
 // ═══════════════════════════════════════════════════════════
 function openModal(html, { wide = false } = {}) {
   const r = $('#modalRoot');
+  if (modalCloseHook) { const h = modalCloseHook; modalCloseHook = null; try { h(); } catch { /* ignore */ } }
   r.innerHTML = `<div class="modal-scrim" data-close-modal></div><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
   r.classList.add('open');
   setTimeout(() => {
@@ -622,6 +738,7 @@ function closeModal() {
   const r = $('#modalRoot');
   r.classList.remove('open');
   r.innerHTML = '';
+  if (modalCloseHook) { const h = modalCloseHook; modalCloseHook = null; try { h(); } catch { /* ignore */ } }
 }
 const modalOpen = () => $('#modalRoot').classList.contains('open');
 
@@ -757,7 +874,407 @@ function renderSquad() {
   if (!grid) return;
   grid.innerHTML = members.map(squadCardHTML).join('');
   $('#sbSquadCount').textContent = members.length;
+  const hint = $('#squadCountHint'); if (hint) hint.textContent = `${members.length}명`;
+  renderExtPresets();
+  renderApiPresets();
+  renderExtBotList();
 }
+
+// ═══════════════════════════════════════════════════════════
+//  v2.1 — 원클릭 AI 연결 (외부 AI 1분 소환 · 무료 API AI 영입)
+// ═══════════════════════════════════════════════════════════
+function timeAgo(isoStr) {
+  if (!isoStr) return '—';
+  const t = typeof isoStr === 'number' ? isoStr : Date.parse(isoStr);
+  if (!Number.isFinite(t)) return '—';
+  const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (sec < 45) return '방금 전';
+  if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))}분 전`;
+  return fmtTime(t);
+}
+function botState(b) {
+  if (!b) return 'unknown';
+  if (b.status === 'revoked') return 'revoked';
+  if (b.last_seen_at || b.last_reply_at) return 'connected';
+  return 'waiting';
+}
+const botStateLabel = (st) => (st === 'connected' ? '연결됨' : st === 'revoked' || st === 'invalid' ? '끊김' : '대기 중');
+
+function renderExtPresets() {
+  const host = $('#extPresetGrid');
+  if (!host) return;
+  host.innerHTML = EXT_PRESETS.map(p => `<button class="oc-card oc-ext" type="button" data-summon-preset="${p.id}" style="--mc:${p.color}">
+      <span class="oc-ava" aria-hidden="true">${p.emoji}</span>
+      <span class="oc-info">
+        <span class="oc-name-row"><b>${esc(p.name)}</b><span class="oc-role">${esc(p.role)}</span></span>
+        <span class="oc-desc">${esc(p.where)}</span>
+      </span>
+      <span class="oc-cta">${p.custom ? '만들기' : '소환 문구 복사'}<svg class="ic"><use href="#i-arrow-right"/></svg></span>
+    </button>`).join('');
+}
+
+function presetMember(preset) {
+  const re = new RegExp('^' + escapeRegExp(preset.name) + '\\d*$');
+  return members.find(m => m.preset === preset.id || re.test(m.name));
+}
+function presetJoined(preset) { return !!presetMember(preset); }
+function uniqueMemberName(base) {
+  if (!members.some(m => m.name === base)) return base;
+  let i = 2;
+  while (members.some(m => m.name === base + i)) i++;
+  return base + i;
+}
+
+function renderApiPresets() {
+  const host = $('#apiPresetGrid');
+  if (!host) return;
+  host.innerHTML = API_PRESETS.map(p => {
+    const prov = PROVIDERS[p.provider];
+    const hasKey = !!keyOf(p.provider);
+    const joined = presetJoined(p);
+    return `<article class="oc-card oc-api ${joined ? 'is-joined' : ''}" data-add-preset="${p.id}" role="button" tabindex="0" style="--mc:${p.color};--pc:${prov.color}" aria-label="${esc(p.title)} ${joined ? '편집' : '원클릭 합류'}">
+      <span class="oc-ava" aria-hidden="true">${p.emoji}</span>
+      <span class="oc-info">
+        <span class="oc-name-row"><b>${esc(p.title)}</b></span>
+        <span class="oc-desc">${esc(p.desc)}</span>
+        <span class="oc-tags"><span class="oc-mini pc"><i class="pdot" style="--pc:${prov.color}"></i> ${prov.short}</span><span class="oc-mini ${hasKey ? 'key-ok' : 'key-off'}">${hasKey ? '무료 키 연결됨' : '무료 키 필요'}</span>${joined ? '<span class="oc-mini joined">합류됨</span>' : ''}</span>
+      </span>
+      <span class="oc-cta">${joined ? '편집' : '원클릭 합류'}<svg class="ic"><use href="#i-arrow-right"/></svg></span>
+    </article>`;
+  }).join('');
+}
+
+function addApiPreset(preset) {
+  const joined = presetMember(preset);
+  if (joined) { openMemberModal(joined.id); return; }
+  const prov = PROVIDERS[preset.provider];
+  const name = uniqueMemberName(preset.name);
+  const hasKey = !!keyOf(preset.provider);
+  const live = !settings.forceDemo && hasKey;
+  const m = {
+    id: uid('m'), createdAt: Date.now(), preset: preset.id, name,
+    emoji: preset.emoji, color: preset.color, avatar: 'emoji', isLeader: !members.some(x => x.isLeader),
+    role: preset.role, tagline: preset.tagline, provider: preset.provider,
+    model: hasKey ? ((settings.providers[preset.provider]?.model || '').trim() || prov.defaultModel) : prov.defaultModel,
+    prompt: preset.prompt,
+  };
+  members.push(m);
+  saveMembers(members);
+  cloudQueuePush();
+  renderSquad(); updateChatHeader(); renderSidebar();
+  if (!activeRoom().messages.length) renderMessages(false);
+  if (live) toast(`${name}${josa(name, '을를')} 스쿼드에 합류시켰어요 — 채팅방에서 @${name}으로 불러 보세요`);
+  else {
+    guideTab = preset.provider; saveGuideTab(guideTab);
+    toast(`${name} 합류 완료! ${prov.short} 무료 키를 연결하면 실제 AI로 답해요 (지금은 데모로 답해요)`);
+  }
+}
+
+async function loadExtBots({ silent = false } = {}) {
+  const host = $('#extBotList');
+  if (!cloud.user) { extBots = []; renderExtBotList(); return; }
+  try {
+    extBots = await cloudApi.listBots(activeRoomId);
+    renderExtBotList();
+  } catch (err) {
+    if (!silent && host) host.innerHTML = `<p class="form-err">${esc(err?.message || String(err))}</p>`;
+  }
+}
+
+function botRowHTML(b) {
+  const st = botState(b);
+  const meta = st === 'connected'
+    ? `마지막 확인 ${esc(timeAgo(b.last_seen_at || b.last_reply_at))}${b.last_reply_at ? ` · 마지막 답장 ${esc(timeAgo(b.last_reply_at))}` : ''}`
+    : st === 'revoked' ? '열쇠가 중지됐어요. 새 소환 문구를 만들어 다시 붙여넣으세요.'
+    : '아직 첫 확인 전이에요. 보통 1분 안에 연결돼요.';
+  return `<div class="ext-bot ${st}" style="--mc:${esc(b.color || '#A78BFA')}">
+    <span class="eb-emoji" aria-hidden="true">${esc(b.emoji || '🤖')}</span>
+    <div class="eb-main">
+      <div class="eb-title"><b>${esc(b.name)}</b><span class="eb-role">${esc(b.role || '외부 AI')}</span><span class="oc-chip ${st}">${botStateLabel(st)}</span></div>
+      <div class="eb-meta">${meta} · 열쇠 <code>${esc(b.token_prefix || 'sr_bot_')}…</code></div>
+      <div class="eb-actions">
+        <button class="btn tiny ghost" type="button" data-bot-check="${esc(b.id)}"><svg class="ic"><use href="#i-refresh"/></svg>연결 확인 (/me)</button>
+        ${st === 'connected' ? `<button class="btn tiny ghost" type="button" data-bot-test="${esc(b.id)}"><svg class="ic"><use href="#i-chat"/></svg>테스트 메시지</button>` : ''}
+        ${st !== 'revoked' ? `<button class="btn tiny ghost danger-text" type="button" data-bot-revoke="${esc(b.id)}"><svg class="ic"><use href="#i-unlink"/></svg>연결 끊기</button>` : ''}
+        <button class="icon-btn sm" type="button" data-bot-delete="${esc(b.id)}" title="연결 기록 삭제" aria-label="연결 기록 삭제"><svg class="ic"><use href="#i-trash"/></svg></button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderExtBotList() {
+  const host = $('#extBotList');
+  if (!host) return;
+  const cnt = $('#extBotCount');
+  if (cnt) cnt.textContent = cloud.user && extBots.length ? `${extBots.filter(b => b.status !== 'revoked').length}개 연결` : '';
+  if (!cloud.user) {
+    host.innerHTML = `<div class="ext-empty"><svg class="ic"><use href="#i-lock"/></svg><span>로그인하면 이 회의실에 연결된 외부 AI가 여기에 표시돼요. 로그인 없이도 아래 무료 API AI 영입은 바로 쓸 수 있어요.</span><button class="btn tiny primary" type="button" data-open-auth>로그인</button></div>`;
+    return;
+  }
+  if (!extBots.length) {
+    host.innerHTML = `<p class="ext-empty-text">아직 연결된 외부 AI가 없어요. 위 카드를 누르면 1분 소환 문구가 만들어져요.</p>`;
+    return;
+  }
+  host.innerHTML = extBots.map(botRowHTML).join('');
+}
+
+async function startSummon(preset) {
+  if (!preset) return;
+  if (preset.custom) { openCustomSummonModal(); return; }
+  if (!cloud.user) { pendingSummon = preset; toast('외부 AI를 부르려면 클라우드 로그인이 필요해요 (게스트로도 1초면 돼요)'); openAuthModal(); return; }
+  await createAndShowSummon(preset);
+}
+
+async function createAndShowSummon(preset, { name, role } = {}) {
+  const finalName = String(name || preset.name || '외부 AI').trim().slice(0, 40);
+  const finalRole = String(role || preset.role || '외부 AI 팀원').trim().slice(0, 80);
+  const btn = $(`[data-summon-preset="${preset.id}"]`);
+  btn?.classList.add('is-loading');
+  try {
+    await pushCloudNow();
+    const res = await cloudApi.createBot(activeRoom().id, { name: finalName, role: finalRole, emoji: preset.emoji || '🤖', color: preset.color || '#A78BFA' });
+    if (!res?.token || !res?.bot) throw new Error('소환 문구를 만들지 못했어요.');
+    botTokens.set(res.bot.id, res.token);
+    const room = activeRoom();
+    const prompt = cloudApi.buildSummonPrompt({ bot: res.bot, token: res.token, roomTitle: room.title });
+    const copied = await copyText(prompt);
+    await loadExtBots({ silent: true });
+    openSummonCardModal({ bot: res.bot, prompt, preset, copied });
+    toast(copied ? `소환 문구를 복사했어요 — ${preset.where}` : '소환 문구를 만들었어요. 아래에서 복사해 주세요');
+  } catch (err) {
+    toast('소환 문구를 만들지 못했어요: ' + (err?.message || err));
+  } finally {
+    $(`[data-summon-preset="${preset.id}"]`)?.classList.remove('is-loading');
+  }
+}
+
+function openCustomSummonModal() {
+  if (!cloud.user) { pendingSummon = EXT_PRESETS.find(p => p.custom); toast('외부 AI를 부르려면 클라우드 로그인이 필요해요 (게스트로도 1초면 돼요)'); openAuthModal(); return; }
+  openModal(`<div class="modal-head"><div><span class="eyebrow">ONE-CLICK CONNECT</span><h3>커스텀 에이전트 소환</h3><p>이름과 맡길 일을 정하면 1분 소환 문구를 만들어 드려요.</p></div><button class="icon-btn" data-close-modal aria-label="닫기"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-field" style="flex:1 1 180px"><label for="customName">AI 이름</label><input id="customName" type="text" maxlength="40" value="" placeholder="예: 리서처" autocomplete="off"></div>
+        <div class="form-field" style="flex:1 1 220px"><label for="customRole">역할</label><input id="customRole" type="text" maxlength="80" value="" placeholder="예: 시장조사 · 리스크 검토" autocomplete="off"></div>
+      </div>
+      <div class="oc-guide-box"><b>어디에 붙여넣나요?</b><p>외부 HTTP 요청을 보낼 수 있는 <b>실행 가능한 프라이빗 채팅창</b>(코드 실행·에이전트 세션)에 붙여넣으세요. 일반 웹 챗은 자동 연결되지 않아요.</p></div>
+      <p class="form-err" id="customErr" hidden></p>
+    </div>
+    <div class="modal-foot"><button class="btn ghost" type="button" data-close-modal>취소</button><button class="btn primary" type="button" id="customGo"><svg class="ic"><use href="#i-spark"/></svg>소환 문구 만들기</button></div>`, { wide: true });
+  $('#customGo').onclick = () => {
+    const name = $('#customName').value.trim();
+    const role = $('#customRole').value.trim();
+    if (!name) { const e = $('#customErr'); e.hidden = false; e.textContent = 'AI 이름을 입력해 주세요.'; return; }
+    const base = EXT_PRESETS.find(p => p.custom);
+    const preset = { ...base, name, role: role || '외부 AI 팀원', where: '실행 가능한 프라이빗 채팅창에 붙여넣기' };
+    closeModal();
+    createAndShowSummon(preset, { name, role: preset.role });
+  };
+}
+
+function openSummonCardModal({ bot, prompt, preset, copied }) {
+  summonCtx = { bot, prompt, preset, copied: !!copied, state: 'waiting', message: '', busy: false };
+  openModal(`<div class="modal-head">
+      <div><span class="eyebrow">ONE-CLICK CONNECT · 1분 소환</span><h3>${esc(bot.emoji || '🤖')} ${esc(bot.name)} 소환 문구가 준비됐어요</h3><p>문구 하나만 붙여넣으면 회의에 합류해요.</p></div>
+      <button class="icon-btn" data-close-modal aria-label="닫기"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="oc-warn" role="note"><svg class="ic"><use href="#i-warn"/></svg><span><b>이 문구는 다시 볼 수 없어요.</b> 복사했는지 확인한 뒤 닫아 주세요.${copied ? ' <em>✓ 클립보드에 복사했어요</em>' : ''}</span></div>
+      <div class="oc-prompt-wrap"><textarea id="ocPrompt" readonly spellcheck="false" aria-label="소환 문구">${esc(prompt)}</textarea></div>
+      <div class="oc-guide">
+        <div class="oc-guide-title"><svg class="ic"><use href="#i-arrow-right"/></svg>${esc(preset.where || '실행 가능한 프라이빗 채팅창에 붙여넣기')}</div>
+        <ol class="oc-steps">${(preset.guide || []).map((g, i) => `<li><span class="step-n">${i + 1}</span><div>${esc(g)}</div></li>`).join('')}</ol>
+        ${preset.note ? `<p class="oc-guide-note">${esc(preset.note)}</p>` : ''}
+      </div>
+      <div id="ocStatus" class="oc-status" aria-live="polite"></div>
+      <p class="form-hint oc-token-note"><svg class="ic"><use href="#i-lock"/></svg><span>소환 문구에는 이 방에서만 쓰는 연결 열쇠가 들어 있어요(<code>${esc(bot.token_prefix || 'sr_bot_')}…</code>). 다른 사람에게 보내지 마세요. [연결 끊기]를 누르면 열쇠는 바로 못 쓰게 돼요.</span></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-close-modal>닫기</button>
+      <button class="btn primary" type="button" id="ocCopyBtn"><svg class="ic"><use href="#i-copy"/></svg>소환 문구 복사</button>
+    </div>`, { wide: true });
+  renderSummonStatus();
+  const copyBtn = $('#ocCopyBtn');
+  if (copyBtn) copyBtn.onclick = async () => {
+    if (!summonCtx) return;
+    const ok = await copyText(summonCtx.prompt);
+    toast(ok ? '소환 문구를 복사했어요' : '복사에 실패했어요. 문구를 길게 눌러 복사해 주세요');
+  };
+  modalCloseHook = () => { clearInterval(summonPollTimer); summonPollTimer = null; summonCtx = null; };
+  clearInterval(summonPollTimer);
+  summonPollTimer = setInterval(async () => {
+    if (!summonCtx) { clearInterval(summonPollTimer); return; }
+    const id = summonCtx.bot.id;
+    const before = summonCtx.state;
+    await loadExtBots({ silent: true });
+    if (!summonCtx) return;
+    const b = extBots.find(x => x.id === id);
+    if (!b) return;
+    const st = botState(b);
+    summonCtx.bot = { ...summonCtx.bot, ...b };
+    if (st !== before) {
+      summonCtx.state = st;
+      summonCtx.message = '';
+      if (st === 'connected') toast(`연결됐어요! ${b.name}${josa(b.name, '이가')} 들어왔어요`);
+      renderSummonStatus();
+    }
+  }, 4000);
+}
+
+function renderSummonStatus() {
+  const host = $('#ocStatus');
+  if (!host || !summonCtx) return;
+  const { bot } = summonCtx;
+  const st = summonCtx.state || 'waiting';
+  const msg = summonCtx.message || (
+    st === 'connected' ? `연결됐어요! ${bot.name}${josa(bot.name, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(bot.last_seen_at || bot.last_reply_at)})`
+      : st === 'revoked' || st === 'invalid' ? '연결이 끊겼어요. 새 소환 문구를 만들어 다시 붙여넣어 주세요.'
+        : '연결을 기다리는 중이에요. 보통 1분 안에 연결돼요.'
+  );
+  host.innerHTML = `<div class="oc-st-row"><span class="oc-chip ${st}">${botStateLabel(st)}</span><span class="oc-st-text">${esc(msg)}</span></div>
+    <div class="oc-st-actions">
+      <button class="btn sm ghost" type="button" id="ocCheckBtn" ${summonCtx.busy ? 'disabled' : ''}><svg class="ic"><use href="#i-refresh"/></svg>연결 확인 (/me)</button>
+      ${st === 'connected' ? `<button class="btn sm ghost" type="button" id="ocTestBtn"><svg class="ic"><use href="#i-chat"/></svg>테스트 메시지 보내기</button>` : ''}
+      ${st !== 'revoked' && st !== 'invalid' ? `<button class="btn sm ghost danger-text" type="button" id="ocRevokeBtn"><svg class="ic"><use href="#i-unlink"/></svg>연결 끊기</button>` : ''}
+    </div>`;
+  $('#ocCheckBtn').onclick = () => checkBotFlow(bot.id, { fromModal: true });
+  const t = $('#ocTestBtn'); if (t) t.onclick = () => sendBotTest(bot.id);
+  const r = $('#ocRevokeBtn'); if (r) r.onclick = () => revokeBotFlow(bot.id);
+}
+
+async function checkBotFlow(botId, { fromModal = false } = {}) {
+  const ctx = fromModal && summonCtx && summonCtx.bot.id === botId ? summonCtx : null;
+  if (ctx) { ctx.busy = true; renderSummonStatus(); }
+  const apply = (partial) => { if (ctx) { Object.assign(ctx, partial, { busy: false }); renderSummonStatus(); } };
+  const token = botTokens.get(botId);
+  if (!token) {
+    await loadExtBots({ silent: true });
+    const b = extBots.find(x => x.id === botId);
+    const st = b ? botState(b) : 'unknown';
+    const nm = b?.name || '외부 AI';
+    const msg = st === 'connected' ? `연결됐어요! ${nm}${josa(nm, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(b.last_seen_at || b.last_reply_at)})`
+      : st === 'revoked' ? '연결이 끊겼어요. 새 소환 문구를 만들어 다시 붙여넣어 주세요.'
+        : `이 열쇠는 한 번만 보여서 상태를 새로고침했어요. 아직 ${nm}${josa(nm, '이가')} 첫 확인 전이에요.`;
+    apply({ state: st, message: msg });
+    if (!fromModal) toast(msg);
+    return;
+  }
+  let r;
+  try { r = await cloudApi.checkBotToken(token); }
+  catch { const msg = '네트워크에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'; apply({ message: msg }); if (!fromModal) toast(msg); return; }
+  const err = r.data?.error;
+  if (r.status === 401) { const msg = '연결 열쇠가 끊겼거나 맞지 않아요. 새 문구를 만들어 주세요.'; apply({ state: 'invalid', message: msg }); if (!fromModal) toast(msg); return; }
+  if (r.status === 403) {
+    const st = err === 'BOT_REVOKED' ? 'revoked' : 'waiting';
+    const msg = st === 'revoked' ? '연결이 끊겼어요. 새 소환 문구를 만들어 다시 붙여넣어 주세요.' : '아직 연결을 기다리는 중이에요. 보통 1분 안에 연결돼요.';
+    apply({ state: st, message: msg }); if (!fromModal) toast(msg); return;
+  }
+  if (r.status === 429) { const msg = '잠시 쉬었다 다시 시도할게요. 1분 뒤에 자동으로 이어져요.'; apply({ message: msg }); if (!fromModal) toast(msg); return; }
+  if (!r.ok) { const msg = `연결 확인에 실패했어요 (HTTP ${r.status}).`; apply({ message: msg }); if (!fromModal) toast(msg); return; }
+  await loadExtBots({ silent: true });
+  const b = extBots.find(x => x.id === botId);
+  const name = r.data?.bot?.name || b?.name || ctx?.bot?.name || '외부 AI';
+  const st = b && (b.last_seen_at || b.last_reply_at) ? 'connected' : 'waiting';
+  const msg = st === 'connected' ? `연결됐어요! ${name}${josa(name, '이가')} 들어왔어요. (마지막 확인: ${timeAgo(b.last_seen_at || b.last_reply_at)})`
+    : `열쇠는 유효해요. 아직 ${name}${josa(name, '이가')} 첫 확인 전이에요. 연결을 기다리는 중이에요. 보통 1분 안에 연결돼요.`;
+  if (ctx) ctx.bot = { ...ctx.bot, ...(b || {}), name };
+  apply({ state: st, message: msg });
+  if (!fromModal) toast(msg);
+}
+
+function revokeBotFlow(botId) {
+  const bot = extBots.find(b => b.id === botId) || (summonCtx?.bot?.id === botId ? summonCtx.bot : null);
+  if (!bot) return;
+  confirmModal({
+    title: `‘${bot.name}’ 연결을 끊을까요?`,
+    desc: '이 열쇠는 바로 못 쓰게 돼요. 지난 답장은 회의실에 남아요. 다시 부르려면 새 소환 문구를 만들어 붙여넣어야 해요.',
+    okLabel: '연결 끊기',
+    onOk: async () => {
+      try {
+        await cloudApi.revokeBot(botId);
+        botTokens.delete(botId);
+        toast(`${bot.name} 연결을 끊었어요`);
+      } catch (e) { toast('연결을 끊지 못했어요: ' + (e?.message || e)); }
+      await loadExtBots({ silent: true });
+    },
+  });
+}
+
+function deleteBotFlow(botId) {
+  const bot = extBots.find(b => b.id === botId);
+  confirmModal({
+    title: `‘${bot?.name || '외부 AI'}’ 연결 기록을 삭제할까요?`,
+    desc: '연결 기록이 사라져요. 지난 답장은 회의실에 남아요. 되돌릴 수 없어요.',
+    okLabel: '삭제',
+    onOk: async () => {
+      try { await cloudApi.deleteBot(botId); botTokens.delete(botId); toast('외부 AI 연결 기록을 삭제했어요'); }
+      catch (e) { toast('삭제하지 못했어요: ' + (e?.message || e)); }
+      await loadExtBots({ silent: true });
+    },
+  });
+}
+
+function sendBotTest(botId) {
+  const bot = extBots.find(b => b.id === botId) || (summonCtx?.bot?.id === botId ? summonCtx.bot : null);
+  if (!bot) return;
+  if (busy) { toast('팀원이 답하는 중이에요. 잠시 후 보내 주세요'); return; }
+  if (modalOpen()) closeModal();
+  if (currentView !== 'chat') setView('chat');
+  const text = `@${bot.name} 연결 테스트예요. 이 회의실에 한 줄로 인사해 주세요.`;
+  pushMessage({ id: uid('m'), kind: 'user', text, ts: nowTs(), quote: null }, { stick: true });
+  cloudQueuePush(250);
+  toast('테스트 메시지를 보냈어요 — 외부 AI가 1분 안에 답장해요');
+}
+
+function goSummon() {
+  setView('squad');
+  requestAnimationFrame(() => {
+    const sec = $('#oneClickSection');
+    sec?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    sec?.classList.add('is-flash');
+    setTimeout(() => sec?.classList.remove('is-flash'), 1500);
+  });
+}
+
+// ───────── 첫 방문 3장 온보딩 (데모 우선 진입 유지) ─────────
+function showOnboarding(step = 0) {
+  obStep = Math.max(0, Math.min(ONBOARDING.length - 1, step));
+  renderOnboarding();
+}
+function maybeShowOnboarding() {
+  if (!loadOnboarded()) showOnboarding(0);
+}
+function renderOnboarding() {
+  const s = ONBOARDING[obStep];
+  const last = obStep === ONBOARDING.length - 1;
+  openModal(`<div class="modal-head">
+      <div><span class="eyebrow">WELCOME TO SYNCROOM</span><h3>SyncRoom 시작 안내</h3><p>${obStep + 1} / ${ONBOARDING.length}장</p></div>
+      <button class="icon-btn" data-ob="skip" aria-label="건너뛰기"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body ob-body">
+      <div class="ob-art ob-art-${obStep + 1}">${obStep === 0 ? `<span class="ob-mascot">${mascotSVG()}</span>` : `<span class="ob-ico"><svg class="ic"><use href="#i-${s.icon}"/></svg></span>`}</div>
+      <h2 class="ob-title">${esc(s.title)}</h2>
+      <p class="ob-desc">${esc(s.desc)}</p>
+      <div class="ob-dots" aria-hidden="true">${ONBOARDING.map((_, i) => `<i class="${i === obStep ? 'on' : ''}"></i>`).join('')}</div>
+    </div>
+    <div class="modal-foot ob-foot">
+      <button class="btn ghost" type="button" data-ob="skip">건너뛰기</button>
+      <span style="flex:1"></span>
+      ${obStep > 0 ? '<button class="btn ghost" type="button" data-ob="prev">이전</button>' : ''}
+      ${last
+        ? '<button class="btn ghost" type="button" data-ob="demo">데모로 먼저 보기</button><button class="btn gold" type="button" data-ob="start">시작하기</button>'
+        : '<button class="btn primary" type="button" data-ob="next">다음</button>'}
+    </div>`);
+  $$('#modalRoot [data-ob]').forEach(b => { b.onclick = () => handleOnboard(b.dataset.ob); });
+}
+function handleOnboard(act) {
+  if (act === 'next') { obStep = Math.min(ONBOARDING.length - 1, obStep + 1); renderOnboarding(); return; }
+  if (act === 'prev') { obStep = Math.max(0, obStep - 1); renderOnboarding(); return; }
+  saveOnboarded();
+  closeModal();
+  if (act === 'start') setView('squad');
+  else if (act === 'demo') { setView('chat'); setTimeout(() => $('#input')?.focus(), 120); }
+}
+
 
 function squadCardHTML(m) {
   const count = stats[m.id]?.responses || 0;
@@ -962,6 +1479,7 @@ const GUIDES = {
 };
 
 function renderApi() {
+  renderAccountSection();
   renderApiStatus();
   renderProviderCards();
   renderGuide();
@@ -1082,6 +1600,7 @@ function switchRoom(id) {
   typing = null;
   setView('chat'); renderSidebar(); updateChatHeader(); renderMessages(true);
   subscribeActiveRoom();
+  if (cloud.user) loadExtBots({ silent: true });
 }
 
 function deleteRoom(id) {
@@ -1173,6 +1692,8 @@ function bindEvents() {
     if (nav) { setView(nav.dataset.nav); return; }
     const goto = e.target.closest('[data-goto]');
     if (goto) { setView(goto.dataset.goto); if (modalOpen()) closeModal(); return; }
+    if (e.target.closest('[data-onboard-replay]')) { showOnboarding(0); return; }
+    if (e.target.closest('[data-open-auth]')) { openAuthModal(); return; }
     if (!e.target.closest('#composer') && !e.target.closest('#mentionPop')) hideMention();
   });
 
@@ -1202,10 +1723,16 @@ function bindEvents() {
   $('#relayBtn').addEventListener('click', openRelayModal);
   $('#relayStopBtn').addEventListener('click', stopRelay);
 
-  // cloud account + external AI summon
+  // cloud account + external AI summon (v2.1: 헤더 버튼은 AI 스쿼드의 원클릭 AI 연결로 이동)
   $('#accountBtn').addEventListener('click', () => { if (cloud.user) openAccountModal(); else openAuthModal(); });
-  $('#summonBtn').addEventListener('click', openSummonModal);
-  $('#summonBtnM').addEventListener('click', openSummonModal);
+  $('#summonBtn').addEventListener('click', goSummon);
+  $('#summonBtnM').addEventListener('click', goSummon);
+
+  // demo banner · new message pill
+  $('#demoBannerLogin').addEventListener('click', openAuthModal);
+  $('#demoBannerClose').addEventListener('click', () => { bannerDismissed = true; $('#demoBanner').hidden = true; });
+  $('#newMsgPill').addEventListener('click', () => { scrollBottom(); clearNewMsgPill(); });
+  $('#messages').addEventListener('scroll', () => { if (unreadCount > 0 && isNearBottom()) clearNewMsgPill(); });
 
   // messages
   $('#messages').addEventListener('click', (e) => {
@@ -1265,6 +1792,67 @@ function bindEvents() {
     const del = e.target.closest('[data-del-member]');
     if (del) deleteMember(del.dataset.delMember);
   });
+
+  // v2.1 — 원클릭 AI 연결 카드
+  $('#extPresetGrid').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-summon-preset]');
+    if (!card) return;
+    const preset = EXT_PRESETS.find(p => p.id === card.dataset.summonPreset);
+    if (preset) startSummon(preset);
+  });
+  $('#apiPresetGrid').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-add-preset]');
+    if (!card) return;
+    const preset = API_PRESETS.find(p => p.id === card.dataset.addPreset);
+    if (preset) addApiPreset(preset);
+  });
+  $('#apiPresetGrid').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target.closest('[data-add-preset]');
+    if (!card) return;
+    e.preventDefault();
+    const preset = API_PRESETS.find(p => p.id === card.dataset.addPreset);
+    if (preset) addApiPreset(preset);
+  });
+  $('#extBotRefresh').addEventListener('click', async () => {
+    await loadExtBots();
+    toast(cloud.user ? '외부 AI 연결 상태를 새로고침했어요' : '로그인 후 외부 AI를 부를 수 있어요');
+  });
+  $('#extBotList').addEventListener('click', (e) => {
+    const check = e.target.closest('[data-bot-check]');
+    if (check) { checkBotFlow(check.dataset.botCheck); return; }
+    const revoke = e.target.closest('[data-bot-revoke]');
+    if (revoke) { revokeBotFlow(revoke.dataset.botRevoke); return; }
+    const del = e.target.closest('[data-bot-delete]');
+    if (del) { deleteBotFlow(del.dataset.botDelete); return; }
+    const test = e.target.closest('[data-bot-test]');
+    if (test) { sendBotTest(test.dataset.botTest); return; }
+  });
+
+  // v2.1 — API 설정 탭 '계정' 섹션
+  $('#accountSection').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-acct]');
+    if (!b) return;
+    const act = b.dataset.acct;
+    if (act === 'login') { openAuthModal(); return; }
+    if (act === 'manage') { openAccountModal(); return; }
+    if (act === 'guest') {
+      b.disabled = true;
+      try { await cloudApi.signInGuest(); toast('게스트 계정으로 클라우드에 연결했어요'); }
+      catch (err) { toast('게스트 연결 실패: ' + (err?.message || err)); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (act === 'sync') {
+      b.disabled = true;
+      try { await pushCloudNow(); toast('클라우드에 저장했어요'); }
+      catch (err) { toast('동기화 실패: ' + (err?.message || err)); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (act === 'logout') { await cloudApi.signOut(); toast('로그아웃했어요'); }
+  });
+  $('#onboardReplayBtn').addEventListener('click', () => showOnboarding(0));
 
   // api
   $('#providerCards').addEventListener('input', (e) => {
@@ -1357,6 +1945,48 @@ function renderAccount() {
   $('#accountName').textContent = name;
   $('#accountSub').textContent = sub;
   btn.classList.toggle('is-on', !!u);
+  const banner = $('#demoBanner');
+  if (banner) banner.hidden = !!u || bannerDismissed;
+  renderAccountSection();
+}
+
+/** v2.1 — API 설정 탭 최상단 '계정' 섹션 (로그인/게스트 동기화 분리) */
+function renderAccountSection() {
+  const host = $('#accountSection');
+  if (!host) return;
+  const u = cloud.user;
+  if (!u) {
+    host.innerHTML = `<div class="acct-head"><div><span class="eyebrow">ACCOUNT</span><h3>계정</h3></div><span class="chip">로그아웃 · 로컬 모드</span></div>
+      <div class="acct-main">
+        <div class="acct-icon"><svg class="ic"><use href="#i-user"/></svg></div>
+        <div class="acct-text">
+          <b>지금은 이 브라우저에만 저장하고 있어요</b>
+          <p>로그인하면 회의실·스쿼드를 클라우드에 저장하고, 외부 AI를 1분 만에 부를 수 있어요. 로그인 없이도 데모와 로컬 저장은 그대로 쓸 수 있어요.</p>
+        </div>
+      </div>
+      <div class="acct-actions">
+        <button class="btn sm primary" type="button" data-acct="login"><svg class="ic"><use href="#i-user"/></svg>로그인 · 회원가입</button>
+        <button class="btn sm ghost" type="button" data-acct="guest"><svg class="ic"><use href="#i-spark"/></svg>게스트로 바로 시작</button>
+      </div>`;
+    return;
+  }
+  const name = u.is_anonymous ? '게스트 (익명 계정)' : (u.email || '로그인됨');
+  const status = cloud.error ? '동기화 확인 필요: ' + cloud.error
+    : cloud.lastSyncAt ? `마지막 동기화 ${relTime(cloud.lastSyncAt)} · 회의실 ${rooms.length}개 · 팀원 ${members.length}명`
+      : '클라우드 동기화 중…';
+  host.innerHTML = `<div class="acct-head"><div><span class="eyebrow">ACCOUNT</span><h3>계정</h3></div><span class="chip live">클라우드 연결됨</span></div>
+    <div class="acct-main">
+      <div class="acct-icon is-on"><svg class="ic"><use href="#i-user"/></svg></div>
+      <div class="acct-text">
+        <b>${esc(name)}</b>
+        <p>${esc(status)}</p>
+      </div>
+    </div>
+    <div class="acct-actions">
+      <button class="btn sm ghost" type="button" data-acct="sync"><svg class="ic"><use href="#i-refresh"/></svg>지금 동기화</button>
+      <button class="btn sm ghost" type="button" data-acct="manage"><svg class="ic"><use href="#i-sliders"/></svg>계정 관리</button>
+      <button class="btn sm ghost danger-text" type="button" data-acct="logout">로그아웃</button>
+    </div>`;
 }
 
 async function cloudBoot() {
@@ -1384,12 +2014,16 @@ function exitCloudMode() {
   if (cloud.channel) { cloudApi.removeChannel(cloud.channel); cloud.channel = null; }
   clearInterval(cloud.pollTimer); cloud.pollTimer = null;
   clearTimeout(cloud.pushTimer); cloud.pushTimer = null;
+  extBots = [];
+  renderExtBotList();
 }
 
 async function enterCloudMode() {
   await syncFromCloud();
   subscribeActiveRoom();
   startPollFallback();
+  loadExtBots({ silent: true });
+  if (pendingSummon) { const p = pendingSummon; pendingSummon = null; startSummon(p); }
 }
 
 async function syncFromCloud() {
@@ -1566,95 +2200,20 @@ function openAccountModal() {
   $('#acctOutBtn').onclick = async () => { await cloudApi.signOut(); closeModal(); toast('로그아웃했어요'); };
 }
 
-function openSummonModal() {
-  if (!cloud.user) {
-    toast('외부 AI 소환은 클라우드 로그인 후에 쓸 수 있어요');
-    openAuthModal();
-    return;
-  }
-  openModal(`<div class="modal-head"><div><h3>외부 AI 소환</h3><p>봇 연결 문구를 복사해 피클 같은 외부 AI에게 붙여넣으면 이 회의실에 답장해요.</p></div><button class="icon-btn" data-close-modal aria-label="닫기"><svg class="ic"><use href="#i-x"/></svg></button></div>
-    <div class="modal-body">
-      <div class="form-row">
-        <div class="form-field" style="flex:1 1 180px"><label for="summonName">봇 이름</label><input id="summonName" type="text" maxlength="40" value="피클" autocomplete="off"></div>
-        <div class="form-field" style="flex:1 1 220px"><label for="summonRole">역할</label><input id="summonRole" type="text" maxlength="80" value="외부 AI 팀장" autocomplete="off"></div>
-      </div>
-      <div><button class="btn primary" type="button" id="summonGo"><svg class="ic"><use href="#i-spark"/></svg>소환 문구 만들기</button></div>
-      <p class="form-err" id="summonErr" hidden></p>
-      <div id="summonResult"></div>
-      <div class="auth-or">이 회의실의 외부 AI</div>
-      <div class="summon-list" id="summonBots"><p class="form-hint">불러오는 중…</p></div>
-    </div>`, { wide: true });
-  $('#summonGo').onclick = async () => {
-    const errEl = $('#summonErr'); errEl.hidden = true;
-    const name = $('#summonName').value.trim() || '피클';
-    const role = $('#summonRole').value.trim();
-    const btn = $('#summonGo'); btn.disabled = true;
-    try {
-      await pushCloudNow(); // 회의실이 클라우드에 있어야 봇을 만들 수 있어요
-      const res = await cloudApi.createBot(activeRoom().id, { name, role, emoji: '🤖', color: '#A78BFA' });
-      showSummonResult(res.bot, res.token);
-      await loadSummonBots();
-    } catch (err) {
-      errEl.hidden = false; errEl.textContent = err?.message || String(err);
-    } finally { btn.disabled = false; }
-  };
-  loadSummonBots();
-}
-
-function showSummonResult(bot, token) {
-  const room = activeRoom();
-  const text = cloudApi.buildSummonPrompt({ bot, token, roomId: room.id, roomTitle: room.title });
-  const host = $('#summonResult');
-  if (!host) return;
-  host.innerHTML = `<div class="summon-card">
-    <h4>${esc(bot.emoji || '🤖')} ${esc(bot.name)} 소환 문구가 준비됐어요</h4>
-    <p>아래 문구를 통째로 복사해서 <b>피클(외부 AI)</b>에게 붙여넣으세요. 외부 AI가 <code>bot-api</code>의 <code>/poll</code>로 메시지를 읽고 <code>/reply</code>로 답장을 남기면 이 회의실에 바로 나타나요.</p>
-    <textarea id="summonText" readonly spellcheck="false">${esc(text)}</textarea>
-    <div class="sc-actions">
-      <button class="btn primary" type="button" id="summonCopyBtn"><svg class="ic"><use href="#i-copy"/></svg>소환 문구 복사</button>
-      <span class="summon-token">토큰은 지금 한 번만 보여요 · ${esc(bot.token_prefix)}…</span>
-    </div>
-  </div>`;
-  $('#summonCopyBtn').onclick = async () => {
-    const ok = await copyText(text);
-    toast(ok ? '소환 문구를 복사했어요 — 외부 AI에게 붙여넣어 주세요' : '복사에 실패했어요. 문구를 길게 눌러 복사해 주세요');
-  };
-}
-
-async function loadSummonBots() {
-  const host = $('#summonBots');
-  if (!host) return;
-  try {
-    const bots = await cloudApi.listBots(activeRoomId);
-    if (!bots.length) {
-      host.innerHTML = `<p class="form-hint">아직 연결된 외부 AI가 없어요. 위에서 첫 외부 AI를 소환해 보세요.</p>`;
-      return;
-    }
-    host.innerHTML = bots.map(b => `<div class="summon-bot" style="--mc:${esc(b.color || '#A78BFA')}">
-      <span class="sb-emoji">${esc(b.emoji || '🤖')}</span>
-      <span><b>${esc(b.name)}</b> <small>${esc(b.role || '외부 AI')}</small></span>
-      <span class="sb-meta">${b.status === 'active' ? '연결됨' : b.status === 'pending' ? '대기' : '중지됨'} · ${esc(b.token_prefix)}…<br>${b.last_reply_at ? '마지막 답장 ' + esc(fmtDateTime(Date.parse(b.last_reply_at))) : '답장 기록 없음'}</span>
-      <button class="btn tiny ghost danger-text" type="button" data-del-bot="${esc(b.id)}" title="연결 삭제" aria-label="연결 삭제"><svg class="ic"><use href="#i-trash"/></svg></button>
-    </div>`).join('');
-    host.querySelectorAll('[data-del-bot]').forEach(btn => {
-      btn.onclick = () => confirmModal({
-        title: '외부 AI 연결을 삭제할까요?',
-        desc: '이 봇 토큰은 바로 쓸 수 없게 돼요. 지난 답장은 회의실에 남아요.',
-        okLabel: '삭제',
-        onOk: async () => {
-          try { await cloudApi.deleteBot(btn.dataset.delBot); toast('외부 AI 연결을 삭제했어요'); } catch (e) { toast('삭제 실패: ' + (e?.message || e)); }
-          openSummonModal();
-        },
-      });
-    });
-  } catch (err) {
-    host.innerHTML = `<p class="form-err">${esc(err?.message || String(err))}</p>`;
-  }
-}
-
 // ═══════════════════════════════════════════════════════════
 //  Init
 // ═══════════════════════════════════════════════════════════
+function setupKeyboardHide() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const apply = () => {
+    const kb = window.innerHeight - vv.height > 140;
+    document.body.classList.toggle('kb-open', kb);
+  };
+  vv.addEventListener('resize', apply);
+  apply();
+}
+
 function init() {
   $('#brandMascot').innerHTML = mascotSVG();
   applyTheme();
@@ -1664,9 +2223,12 @@ function init() {
   renderMessages(true);
   renderSquad();
   renderApi();
+  renderAccount();
   bindEvents();
+  setupKeyboardHide();
   updateComposerState();
   renderQuoteBar();
+  maybeShowOnboarding();
   cloudBoot();
 
   if ('serviceWorker' in navigator) {

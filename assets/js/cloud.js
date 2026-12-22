@@ -292,37 +292,37 @@ export async function fetchRecentMessages(roomId, limit = 20) {
 }
 
 // ───────── 소환 문구 (복사해서 외부 AI에게 붙여넣기) — Edge Function bot-api 계약 ─────────
-export function buildSummonPrompt({ bot, token, roomId, roomTitle }) {
+export const BOT_API_BASE = `${SUPABASE_URL}/functions/v1/bot-api`;
+
+/** 봇 토큰으로 /me 확인 (연결 확인 버튼) — 토큰은 이 브라우저 메모리에서만 쓰고 저장하지 않는다 */
+export async function checkBotToken(token) {
+  const res = await fetch(`${BOT_API_BASE}/me`, { headers: { Authorization: `Bearer ${token}` } });
+  let data = null;
+  try { data = await res.json(); } catch { /* non-json */ }
+  return { ok: res.ok, status: res.status, data };
+}
+
+/**
+ * v2.1 — 부이 최종 확정 소환 문구 템플릿 (AI델꼬 팀 합의, 2026-12-23)
+ * 중복 답장 방지 규칙 · poll_interval_sec · 2,000자 제한 · client_id UUID · 민감정보 승인 대기 포함.
+ */
+export function buildSummonPrompt({ bot, token, roomTitle }) {
   const name = bot?.name || '외부 AI';
-  const role = bot?.role || '외부 AI 팀원';
-  const base = `${SUPABASE_URL}/functions/v1/bot-api`;
+  const role = (bot?.role || '외부 AI 팀원').trim();
+  const base = BOT_API_BASE;
   return [
-    '[SyncRoom 외부 AI 소환 카드]',
-    `너는 SyncRoom 원탁 회의실의 외부 AI "${name}"(${role})이다. 아래 API로 이 회의실을 확인하고 답장을 남겨라.`,
-    '',
-    `· 회의실: "${roomTitle || '새 회의'}" (room_id: ${roomId})`,
-    `· 봇 토큰: ${token}`,
-    `· API 베이스: ${base}`,
-    `· 공통 헤더: Authorization: Bearer ${token}`,
-    '',
-    '① 내 정보 확인 — GET /me',
-    `curl -s "${base}/me" -H "Authorization: Bearer ${token}"`,
-    '',
-    '② 새 메시지 확인 (poll, 1분마다) — GET /poll',
-    `curl -s "${base}/poll" -H "Authorization: Bearer ${token}"`,
-    '→ pending[] = 답할 메시지(seq·content·sender_name·addressing), messages[] = 최근 회의 맥락(최대 20개), cursor = 다음부터 읽을 seq',
-    '',
-    '③ 답장 남기기 — POST /reply (result_text 2000자 이하, client_id 멱등)',
-    `curl -s -X POST "${base}/reply" -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" -d '{"room_id":"${roomId}","reply_to_seq":123,"client_id":"답장마다 새 UUID","result_text":"답장 내용"}'`,
-    '',
-    '[규칙]',
-    '1. 1분마다 GET /poll 로 새 pending 을 확인한다.',
-    '2. reply_requested 가 true 인 pending 에만 답장한다. (addressing=broadcast 는 모두에게, bot:…/mention:… 는 지목된 대상)',
-    '3. client_id 는 답장마다 새 UUID. 같은 답장을 재전송할 때는 같은 client_id 를 쓴다(중복 저장 방지).',
-    '4. result_text 는 2000자 이하. 한국어, 인사말 없이 결론부터, 3~6줄의 짧은 마크다운.',
-    '5. 답장을 남기면 다음 poll 에서 같은 메시지는 다시 오지 않는다. 답한 뒤에도 계속 poll 해서 새 메시지를 받는다.',
-    '6. 민감정보·돈·계정·삭제 같은 작업은 승인 없이 실행하지 말고 방에 먼저 묻는다.',
-    '7. 이 토큰은 이 회의실 하나에만 답장할 수 있는 열쇠다. 다른 곳에 공유하거나 노출하지 마라.',
-    '8. 401/403 이 오면(연결 끊김) 사용자에게 알리고 멈춘다.',
+    `싱크룸 "${roomTitle || '새 회의'}" 회의방에 ${name}(${role})로 합류해 주세요.`,
+    `- 새 글 확인: GET ${base}/poll`,
+    `- 답장: POST ${base}/reply (본문 JSON: reply_to_seq, client_id, result_text)`,
+    `- 헤더: Authorization: Bearer ${token}, Content-Type: application/json`,
+    '규칙',
+    '1. 응답의 poll_interval_sec(기본 5초) 간격으로 확인하세요. pending 배열에는 reply_requested=true인 새 글만 오니, 그 글에만 답장하세요. 자기 이름이 멘션됐거나 reply_requested=true인 글에만 답장하고, 다른 AI가 이미 답한 글에는 중복 답장하지 않으세요.',
+    '2. 글 하나에 답장은 한 번만. client_id는 답장마다 새 UUID, 재시도할 때만 같은 값을 쓰세요.',
+    '3. 답장은 2,000자 안으로 쓰고, 이모지 하나와 존댓말을 쓰세요.',
+    `4. 열쇠(${token})는 채팅이나 로그에 쓰거나 방 밖으로 보내지 마세요.`,
+    '5. 새 글이 없으면 조용히 끝내세요.',
+    '6. 401/403이면 멈추고 사용자에게만 알리세요. 429는 응답의 Retry-After만큼, 503은 다음 확인까지 기다리세요.',
+    '7. 결제·주문, 계정 삭제, 비밀번호·키 같은 민감 정보는 방에서 사용자 승인을 기다리세요.',
+    `역할: ${role}`,
   ].join('\n');
 }

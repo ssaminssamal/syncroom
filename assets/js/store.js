@@ -8,6 +8,7 @@ export const K = {
   active: 'syncroom.activeRoom.v1',
   stats: 'syncroom.stats.v1',
   guideTab: 'syncroom.guideTab.v1',
+  onboarded: 'syncroom.onboarded.v1',
 };
 
 export const PROVIDERS = {
@@ -122,6 +123,7 @@ export function loadMembers() {
     color: x.color || MEMBER_COLORS[i % MEMBER_COLORS.length], avatar: x.avatar === 'mascot' ? 'mascot' : 'emoji',
     isLeader: !!x.isLeader, role: x.role || '팀원', tagline: x.tagline || '', provider: PROVIDERS[x.provider] ? x.provider : 'gemini',
     model: x.model || PROVIDERS[x.provider]?.defaultModel || '', prompt: x.prompt || '', createdAt: x.createdAt || Date.now(),
+    ...(x.preset ? { preset: x.preset } : {}),
   }));
 }
 export function saveMembers(m) { write(K.members, m); }
@@ -145,6 +147,8 @@ export function saveStats(s) { write(K.stats, s); }
 
 export function loadGuideTab() { return read(K.guideTab, 'gemini'); }
 export function saveGuideTab(id) { write(K.guideTab, id); }
+export function loadOnboarded() { return read(K.onboarded, false) === true; }
+export function saveOnboarded() { write(K.onboarded, true); }
 
 export function clearAll() {
   for (const k of Object.values(K)) { try { localStorage.removeItem(k); } catch { /* ignore */ } }

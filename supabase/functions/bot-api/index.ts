@@ -89,7 +89,7 @@ Deno.serve(async (req) => {
       .order("seq", { ascending: false })
       .limit(20);
 
-    return json({ ok: true, bot: botInfo, room: roomInfo, cursor: maxSeq, pending, messages: (ctx ?? []).reverse() });
+    return json({ ok: true, bot: botInfo, room: roomInfo, cursor: maxSeq, pending, pending_count: pending.length, poll_interval_sec: 5, messages: (ctx ?? []).reverse() });
   }
 
   // ── POST /reply ────────────────────────────────────────────

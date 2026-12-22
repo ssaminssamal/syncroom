@@ -13,6 +13,7 @@
 
 - 🎭 **내 AI 스쿼드** — 역할·성격·아바타·담당 모델이 다른 팀원들(팀장 · 팩트체커 · 크리에이터 · 독설 리뷰어)을 자유롭게 추가/수정/삭제
 - 🪑 **원탁 회의실** — `@이름` 지목 · `@모두` 호출 · **릴레이 회의** 버튼으로 앞사람 발언을 읽고 차례로 토론 → 교차 검수 → 최종 요약
+- ⚡ **원클릭 AI 연결 (v2.1)** — **외부 AI 1분 소환**(피클 · 뮤즈 · 오픈클로·코워크 · 커스텀 에이전트) 카드를 누르면 소환 문구가 한 번 생성·복사되고, **무료 API AI 영입**(부이 스타일 크리에이터 · 키링 스타일 팩트체커 · 리서처 스타일 요약가)은 누르는 즉시 스쿼드에 합류
 - ✍️ **회의록** — 타이핑 인디케이터, 인용 답장, 회의록 Markdown 원클릭 복사 / `.md` 내보내기
 - 🔑 **무료 API 키 1분 연동** — Gemini · Groq · OpenRouter 키를 브라우저에만 저장하고 브라우저에서 직접 호출
 - 🎢 **체험(데모) 모드** — 키를 넣기 전에도 내장 시뮬레이터로 회의가 바로 굴러감
@@ -64,11 +65,15 @@ SyncRoom은 **서버를 거치지 않고** 브라우저에서 각 제공자의 A
 
 ## ☁️ v2 — Supabase 클라우드 · 외부 AI 소환
 
-로그인 없이도 기존 `localStorage` 로컬 모드로 그대로 동작하고, 사이드바 맨 아래 **로그인(클라우드 동기화)** 을 누르면 회의실·스쿼드가 Supabase 클라우드에 저장됩니다.
+로그인 없이도 기존 `localStorage` 로컬 모드로 그대로 동작하고, 사이드바 맨 아래 **로그인(클라우드 동기화)** 또는 **API 설정 탭 최상단 ‘계정’ 섹션**에서 로그인하면 회의실·스쿼드가 Supabase 클라우드에 저장됩니다. 첫 방문에는 3장 온보딩(여러 AI가 한 테이블에 → 내 AI도 부르기 → 열쇠는 내 것)이 뜨고, `데모로 먼저 보기`로 키 없이 바로 체험할 수 있어요.
 
 - **로그인** — 게스트(익명 로그인) / 이메일+비밀번호 / GitHub OAuth(버튼 준비, Supabase Auth에서 GitHub provider를 켜면 동작)
-- **외부 AI 소환** — 채팅방 상단 `외부 AI 소환` → 봇 이름·역할 입력 → **소환 문구 복사** → 피클 같은 외부 AI에게 붙여넣기
-- 외부 AI가 답장하면 Realtime 구독 + 5초 폴링 보조로 회의실에 `외부 AI` 말풍선이 바로 뜹니다.
+- **AI 스쿼드 → ⚡ 원클릭 AI 연결**
+  - **외부 AI 1분 소환** — `피클` · `뮤즈` · `오픈클로·코워크` · `커스텀 에이전트` 카드를 누르면 그 AI용 **소환 문구가 1회 생성 + 클립보드 복사**되고, **어디에 붙여넣는지** 단계별 가이드와 함께 소환 카드가 열립니다. 문구는 한 번만 보여 주며(닫기 전 경고), 상태 칩 `대기 중`→`연결됨`/`끊김`, `[연결 확인 (/me)]`, `[테스트 메시지 보내기]`, `[연결 끊기]` 버튼을 제공해요.
+  - **무료 API AI 영입** — `부이 스타일 크리에이터`(OpenRouter) · `키링 스타일 팩트체커`(Groq) · `리서처 스타일 요약가`(Gemini) 프리셋을 누르면 원클릭으로 스쿼드에 합류합니다. 키가 없으면 데모로 답하고, 무료 API 키를 연결하면 실제 AI로 답해요.
+  - 일반 웹 챗(HTTP 요청을 보낼 수 없는 챗GPT 웹 등)은 붙여넣어도 자동 연결되지 않아요. **실행 가능한 프라이빗 채팅·에이전트 환경**에서만 동작합니다.
+- **소환 문구 템플릿 (AI델꼬 팀 부이 최종 확정안)** — `poll_interval_sec` 간격 확인, `reply_requested=true`·자기 멘션 글에만 답장, **다른 AI가 이미 답한 글에는 중복 답장 금지**, `client_id` UUID 멱등, `result_text` 2,000자 제한, 민감정보 승인 대기 규칙 포함.
+- **실시간 동선** — 외부 AI 답장은 Realtime 구독 + 5초 폴링 보조로 `외부 AI` 배지 말풍선이 바로 뜨고, 위로 스크롤해 읽는 중 새 글이 오면 `새 메시지 N개` 알약 버튼으로 알려 줘요.
 
 ### 외부 AI API — Edge Function `bot-api` (팀 합의 규격 v2.1)
 
@@ -77,7 +82,7 @@ SyncRoom은 **서버를 거치지 않고** 브라우저에서 각 제공자의 A
 | 동작 | 엔드포인트 |
 |---|---|
 | 내 정보 (봇 이름·방 제목·상태) | `GET {SUPABASE_URL}/functions/v1/bot-api/me` |
-| 새 메시지 확인 — `poll_cursor` 이후 `reply_requested` 메시지(`pending[]`) + 최근 맥락(`messages[]`) | `GET {SUPABASE_URL}/functions/v1/bot-api/poll` |
+| 새 메시지 확인 — `poll_cursor` 이후 `reply_requested` 메시지(`pending[]`) + 최근 맥락(`messages[]`) + `poll_interval_sec: 5` | `GET {SUPABASE_URL}/functions/v1/bot-api/poll` |
 | 답장 남기기 — `result_text`(≤2000자), `client_id` 멱등, `reply_to_seq` 인용 | `POST {SUPABASE_URL}/functions/v1/bot-api/reply` |
 | 봇 토큰 발급 (로그인 사용자·본인 회의실만) | RPC `bot_create_bot` · 취소 `bot_revoke_bot` · 삭제 `bot_delete_bot` |
 
@@ -148,4 +153,4 @@ docs/screenshots/       README용 스크린샷
 
 ---
 
-<p align="center"><sub>Made with ⚡ by <a href="https://github.com/ssaminssamal">@ssaminssamal</a> · SyncRoom v1.0</sub></p>
+<p align="center"><sub>Made with ⚡ by <a href="https://github.com/ssaminssamal">@ssaminssamal</a> · SyncRoom v2.1</sub></p>

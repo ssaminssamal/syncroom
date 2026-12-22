@@ -51,6 +51,8 @@
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4L12 3.5Z"/><path d="M12 10v4.2M12 17v.1"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2.5v5M15 2.5v5M6 7.5h12v4a6 6 0 0 1-12 0v-4ZM12 17.5v4"/></symbol>
+    <symbol id="i-unlink" viewBox="0 0 24 24"><path d="M10 13.5 7.5 16a3.2 3.2 0 0 1-4.5-4.5L5.5 9M14 10.5 16.5 8a3.2 3.2 0 0 1 4.5 4.5L18.5 15M4.5 4.5l15 15"/></symbol>
   </defs>
 </svg>
 
@@ -129,6 +131,13 @@
           </div>
         </header>
 
+        <div id="demoBanner" class="demo-banner" hidden>
+          <span class="db-dot" aria-hidden="true"></span>
+          <span class="db-text">데모로 둘러보는 중 — 로그인하면 기기 동기화와 <b>외부 AI 연결</b>이 켜져요</span>
+          <button class="btn tiny primary" id="demoBannerLogin" type="button">로그인</button>
+          <button class="icon-btn sm" id="demoBannerClose" type="button" aria-label="배너 숨기기"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+
         <div id="relayBanner" class="relay-banner" hidden>
           <span class="rb-pulse"></span>
           <span id="relayBannerText" class="rb-text">릴레이 회의 진행 중</span>
@@ -136,7 +145,10 @@
           <button class="btn tiny danger" id="relayStopBtn"><svg class="ic"><use href="#i-stop"/></svg>중단</button>
         </div>
 
-        <div id="messages" class="messages" aria-live="polite"></div>
+        <div class="messages-wrap">
+          <div id="messages" class="messages" aria-live="polite"></div>
+          <button id="newMsgPill" class="new-msg-pill" type="button" hidden aria-live="polite"></button>
+        </div>
 
         <footer class="composer-zone">
           <div class="composer-inner">
@@ -171,10 +183,57 @@
               <div class="page-head-text">
                 <span class="eyebrow">AI SQUAD</span>
                 <h2>내 AI 스쿼드</h2>
-                <p>원탁에 앉은 팀원의 역할·성격·모델을 바꾸고 새 팀원을 영입하세요. 발언할수록 레벨이 올라가요.</p>
+                <p>버튼 한 번으로 AI를 회의에 합류시키고, 원탁에 앉은 팀원의 역할·성격·모델을 바꿔 보세요. 발언할수록 레벨이 올라가요.</p>
               </div>
               <button class="btn gold" id="addMemberBtn"><svg class="ic"><use href="#i-plus"/></svg><span>새 팀원</span></button>
             </header>
+
+            <!-- ══ 원클릭 AI 연결 (v2.1) ══ -->
+            <section id="oneClickSection" class="oc-section" aria-labelledby="ocTitle">
+              <div class="oc-head">
+                <div class="oc-head-text">
+                  <span class="eyebrow gold">ONE-CLICK CONNECT</span>
+                  <h3 id="ocTitle"><span class="oc-title-ico"><svg class="ic"><use href="#i-plug"/></svg></span>원클릭 AI 연결</h3>
+                  <p>카드 하나만 누르면 끝나요. <b>외부 AI</b>는 1분 소환 문구를 한 번 복사해 붙여넣고, <b>무료 API AI</b>는 누르자마자 스쿼드에 합류해요.</p>
+                </div>
+                <span class="oc-head-chip"><svg class="ic"><use href="#i-spark"/></svg>1분이면 충분해요</span>
+              </div>
+
+              <div class="oc-group" id="extAiSection">
+                <div class="oc-group-head">
+                  <div>
+                    <h4><span class="oc-g-ico ext"><svg class="ic"><use href="#i-external"/></svg></span>외부 AI 1분 소환</h4>
+                    <p>문구를 복사해 다른 AI 채팅창에 붙여넣으면 <code>bot-api</code>로 이 회의실에 답장해요. 누르는 순간 문구가 복사돼요.</p>
+                  </div>
+                  <span class="oc-count" id="extBotCount"></span>
+                </div>
+                <div class="oc-grid" id="extPresetGrid"></div>
+                <p class="oc-caveat"><svg class="ic"><use href="#i-warn"/></svg><span>일반 웹 챗(HTTP 요청을 보낼 수 없는 챗GPT 웹 등)은 붙여넣어도 자동으로 연결되지 않아요. <b>실행 가능한 프라이빗 채팅·에이전트 환경</b>에서만 동작해요.</span></p>
+
+                <div class="ext-bot-area">
+                  <div class="ext-bot-head">
+                    <h5>이 회의실에 연결된 외부 AI</h5>
+                    <button class="btn tiny ghost" type="button" id="extBotRefresh"><svg class="ic"><use href="#i-refresh"/></svg>새로고침</button>
+                  </div>
+                  <div id="extBotList" class="ext-bot-list"><p class="ext-empty-text">불러오는 중…</p></div>
+                </div>
+              </div>
+
+              <div class="oc-group">
+                <div class="oc-group-head">
+                  <div>
+                    <h4><span class="oc-g-ico api"><svg class="ic"><use href="#i-key"/></svg></span>무료 API AI 영입</h4>
+                    <p>무료 API 키(Gemini · Groq · OpenRouter)만 있으면 원클릭으로 스쿼드에 합류해요. 키는 이 브라우저에만 저장돼요.</p>
+                  </div>
+                </div>
+                <div class="oc-grid" id="apiPresetGrid"></div>
+              </div>
+            </section>
+
+            <div class="squad-list-head">
+              <h3>원탁에 앉은 팀원</h3>
+              <span id="squadCountHint" class="squad-count"></span>
+            </div>
             <div id="squadGrid" class="squad-grid"></div>
             <p class="squad-note"><svg class="ic"><use href="#i-spark"/></svg>레벨은 팀원이 발언할 때마다 경험치가 쌓여 올라가요. 리더(팀장)는 멘션 없는 메시지에 기본으로 답해요.</p>
           </div>
@@ -197,6 +256,9 @@
               </div>
             </header>
 
+            <!-- ══ 계정 (로그인 / 게스트 동기화) ══ -->
+            <section id="accountSection" class="acct-card" aria-label="계정"></section>
+
             <div class="api-status-card" id="apiStatusCard"></div>
             <div id="providerCards" class="provider-grid"></div>
 
@@ -215,7 +277,10 @@
                 <h4>저장된 데이터</h4>
                 <p>대화방, 스쿼드, API 키가 이 브라우저에만 저장돼 있어요.</p>
               </div>
-              <button class="btn ghost danger-text" id="resetBtn"><svg class="ic"><use href="#i-trash"/></svg><span>모두 초기화</span></button>
+              <div class="danger-actions">
+                <button class="btn ghost" id="onboardReplayBtn" type="button"><svg class="ic"><use href="#i-spark"/></svg><span>처음 안내 다시 보기</span></button>
+                <button class="btn ghost danger-text" id="resetBtn"><svg class="ic"><use href="#i-trash"/></svg><span>모두 초기화</span></button>
+              </div>
             </section>
           </div>
         </div>
