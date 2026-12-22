@@ -158,3 +158,13 @@ export function levelInfo(count = 0) {
   const into = atMax ? per : count % per;
   return { level, pct: atMax ? 100 : Math.round((into / per) * 100), remain: atMax ? 0 : per - into, atMax, count };
 }
+
+// Korean particle helper: josa('팀장', '을를') → '팀장을'
+export function josa(word = '', pair = '을를') {
+  const w = String(word).trim();
+  const last = w.charCodeAt(w.length - 1);
+  const batchim = last >= 0xAC00 && last <= 0xD7A3 && (last - 0xAC00) % 28 !== 0;
+  const map = { '을를': ['을', '를'], '이가': ['이', '가'], '은는': ['은', '는'], '으로로': ['으로', '로'] };
+  const p = map[pair] || pair.split('');
+  return w + (batchim ? p[0] : p[1]);
+}

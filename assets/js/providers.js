@@ -5,7 +5,7 @@
 //  OpenRouter (openrouter.ai)
 //  키는 호출 시점에 localStorage에서 읽어 그대로 전달만 함.
 // ═══════════════════════════════════════════════════════════
-import { PROVIDERS } from './store.js';
+import { PROVIDERS, josa } from './store.js';
 
 export class AIError extends Error {
   constructor(message, detail = '') { super(message); this.name = 'AIError'; this.detail = detail; }
@@ -20,6 +20,7 @@ const BASE_RULES = `
 - 400자 내외, 3~6줄의 짧은 발언으로 답한다.`;
 
 const truncate = (s = '', n = 600) => (s.length > n ? s.slice(0, n) + '…' : s);
+const particle = (w, pair) => { const j = josa(w, pair); return j.slice(String(w).length); };
 
 export function systemPrompt(member) {
   const base = member.prompt?.trim() || `너는 ${member.name}(${member.role || '팀원'})다. 원탁 회의에서 자기 역할에 맞게 짧고 분명하게 발언한다.`;
@@ -44,7 +45,7 @@ export function buildInstruction({ member, mode = 'normal', relay = null }) {
     return `릴레이 회의 ${i}/${total}번째 발언입니다. 지금까지의 기록(특히 앞선 팀원들의 발언)을 읽고 ${member.name}의 역할에 맞게 의견을 보태거나 교차 검수하세요. 앞선 발언 중 최소 하나를 이름을 들어 언급하세요.`;
   }
   if (mode === 'mention') {
-    return `사용자가 방금 @${member.name}을(를) 지목해 말을 걸었습니다. 위 기록의 마지막 사용자 메시지에 ${member.name}로서 직접 답하세요.`;
+    return `사용자가 방금 @${josa(member.name, '을를')} 지목해 말을 걸었습니다. 위 기록의 마지막 사용자 메시지에 ${member.name}로서 직접 답하세요.`;
   }
   return `위 기록을 읽고 ${member.name}(${member.role || '팀원'})로서 지금 안건에 대한 네 발언을 이어가세요. 사용자의 마지막 메시지에 직접 답하고, 앞선 AI 발언이 있으면 최소 한 번 언급하며 동의 또는 반박하세요. 같은 말을 반복하지 마세요.`;
 }
@@ -76,7 +77,12 @@ async function httpError(res, providerId) {
   } catch { /* ignore */ }
   const name = PROVIDERS[providerId].short;
   const s = res.status;
-  if (s === 400) return new AIError(`${name}: 요청이 거절됐어요. 모델 이름을 확인해 주세요.`, detail);
+  if (s === 400) {
+    if (/api key not valid|api_key_invalid|invalid api key|api key expired/i.test(detail)) {
+      return new AIError(`${name}: API 키가 올바르지 않아요. 키를 다시 확인해 주세요.`, detail);
+    }
+    return new AIError(`${name}: 요청이 거절됐어요. 모델 이름을 확인해 주세요.`, detail);
+  }
   if (s === 401 || s === 403) return new AIError(`${name}: API 키가 올바르지 않거나 권한이 없어요. 설정에서 키를 다시 확인해 주세요.`, detail);
   if (s === 404) return new AIError(`${name}: 모델을 찾을 수 없어요. 모델 이름을 확인해 주세요.`, detail);
   if (s === 429) return new AIError(`${name}: 무료 한도를 초과했어요. 잠시 후 다시 시도해 주세요.`, detail);
@@ -171,7 +177,7 @@ export async function testProvider(providerId, key, model) {
       const data = await res.json();
       const names = (data.models || []).map(x => String(x.name || '').replace(/^models\//, ''));
       const hasModel = !m || names.includes(m);
-      if (!hasModel) return { ok: true, message: `키는 유효해요! 다만 모델명 “${m}”을(를) 목록에서 찾지 못했어요. 모델 칸을 바꿔 보세요. (사용 가능 ${names.length}개)` };
+      if (!hasModel) return { ok: true, message: `키는 유효해요! 다만 모델명 “${m}”${particle(m, '을를')} 목록에서 찾지 못했어요. 모델 칸을 바꿔 보세요. (사용 가능 ${names.length}개)` };
       return { ok: true, message: `연결 성공! Gemini 키가 유효하고 “${m}” 모델을 사용할 수 있어요.` };
     }
     if (providerId === 'groq') {
@@ -180,7 +186,7 @@ export async function testProvider(providerId, key, model) {
       const data = await res.json();
       const ids = (data.data || []).map(x => x.id);
       const hasModel = !m || ids.includes(m);
-      if (!hasModel) return { ok: true, message: `키는 유효해요! 다만 모델명 “${m}”을(를) 목록에서 찾지 못했어요. 모델 칸을 바꿔 보세요. (사용 가능 ${ids.length}개)` };
+      if (!hasModel) return { ok: true, message: `키는 유효해요! 다만 모델명 “${m}”${particle(m, '을를')} 목록에서 찾지 못했어요. 모델 칸을 바꿔 보세요. (사용 가능 ${ids.length}개)` };
       return { ok: true, message: `연결 성공! Groq 키가 유효하고 “${m}” 모델을 사용할 수 있어요.` };
     }
     // openrouter

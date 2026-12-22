@@ -64,14 +64,15 @@ export function demoReply({ member, history = [], mode = 'normal', lastUserText 
   const kw2 = kws[1] || kw;
 
   const aiMsgs = history.filter(m => m.kind === 'ai');
-  const prev = aiMsgs[aiMsgs.length - 1] || null;
-  const prevClip = prev ? excerpt(prev.text, 26) : '';
   // AI messages spoken in the current round (after the last user message)
   let roundAi = [];
   for (let i = history.length - 1; i >= 0; i--) {
     if (history[i].kind === 'user') break;
     roundAi.unshift(history[i]);
   }
+  const prev = roundAi.length ? roundAi[roundAi.length - 1]
+    : (mode === 'normal' || mode === 'mention') ? (aiMsgs[aiMsgs.length - 1] || null) : null;
+  const prevClip = prev ? excerpt(prev.text, 26) : '';
   const roundAis = roundAi.filter(m => m.name !== member.name);
   const speakerLine = roundAis.length
     ? roundAis.map(m => m.name).join(', ')
@@ -103,6 +104,7 @@ export function demoReply({ member, history = [], mode = 'normal', lastUserText 
     ], seed >> 3);
     const next = prev
       ? `앞선 ${prev.name} 님 말에 한 가지씩만 보태고, 나머지 팀원도 짧게 의견 부탁해요.`
+      : mode === 'relay' ? '이어서 각자 관점에서 한 가지씩만 보태 주세요. 짧게라도 꼭 한마디씩.'
       : otherNames.length ? `다음은 ${otherNames.join(', ')} 순서로 들어볼게요. 짧게라도 꼭 한마디씩.` : '각자 관점에서 한 가지씩만 보태 주세요.';
     const head = mode === 'mention' ? `${mentionLead}\n\n` : mode === 'relay' ? `**릴레이 ${relay ? relay.i + '/' + relay.total : ''} 발언**\n\n` : '';
     return `${head}**${topicQ} — 안건부터 정리해 볼게요.**

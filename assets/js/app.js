@@ -5,7 +5,7 @@ import {
   PROVIDERS, MEMBER_COLORS, MEMBER_EMOJIS, uid, newRoom,
   loadSettings, saveSettings, loadMembers, saveMembers,
   loadRooms, saveRooms, loadActive, saveActive,
-  loadStats, saveStats, loadGuideTab, saveGuideTab, clearAll, levelInfo,
+  loadStats, saveStats, loadGuideTab, saveGuideTab, clearAll, levelInfo, josa,
 } from './store.js';
 import { mascotSVG } from './mascot.js';
 import { renderMarkdown, stripMd, escapeHtml } from './markdown.js';
@@ -728,7 +728,7 @@ function openRelayModal() {
           ${members.map(m => `<label class="check-item" style="--mc:${m.color}"><input type="checkbox" value="${m.id}" checked><span class="ci-av">${m.avatar === 'mascot' ? mascotSVG() : esc(m.emoji)}</span><span><span class="ci-name">${esc(m.name)}</span> <span class="ci-role">${esc(m.role || '')}</span></span><span class="ci-order">${m.isLeader ? '진행' : ''}</span></label>`).join('')}
         </div>
       </div>
-      <label class="check-toggle"><input type="checkbox" id="relaySummary" checked><span>마지막에 <b>${esc(leader.name)}</b>이(가) 최종 회의록 요약 작성</span></label>
+      <label class="check-toggle"><input type="checkbox" id="relaySummary" checked><span>마지막에 <b>${esc(josa(leader.name, '이가'))}</b> 최종 회의록 요약 작성</span></label>
     </div>
     <div class="modal-foot">
       <button class="btn ghost" type="button" data-close-modal>취소</button>
@@ -896,7 +896,7 @@ function openMemberModal(id = null) {
     closeModal();
     renderSquad(); updateChatHeader(); renderSidebar();
     if (!activeRoom().messages.length) renderMessages(false);
-    toast(editing ? `${name} 정보를 저장했어요` : `${name}을(를) 스쿼드에 영입했어요`);
+    toast(editing ? `${name} 정보를 저장했어요` : `${josa(name, '을를')} 스쿼드에 영입했어요`);
   };
 }
 
@@ -905,7 +905,7 @@ function deleteMember(id) {
   if (!m) return;
   if (members.length === 1) { toast('스쿼드에는 최소 한 명의 팀원이 필요해요. 새 팀원을 먼저 영입해 주세요'); return; }
   confirmModal({
-    title: `‘${m.name}’을(를) 스쿼드에서 삭제할까요?`,
+    title: `${josa(m.name, '을를')} 스쿼드에서 삭제할까요?`,
     desc: '지난 발언은 회의록에 그대로 남아요. 이 팀원에게 보낸 멘션은 이제 팀장이 대신 받아요.',
     okLabel: '삭제',
     onOk: () => {
@@ -915,7 +915,7 @@ function deleteMember(id) {
       saveMembers(members);
       renderSquad(); updateChatHeader(); renderSidebar();
       if (!activeRoom().messages.length) renderMessages(false);
-      toast(`${m.name}을(를) 스쿼드에서 내보냈어요`);
+      toast(`${josa(m.name, '을를')} 스쿼드에서 내보냈어요`);
     },
   });
 }
