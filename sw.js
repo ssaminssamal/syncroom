@@ -1,5 +1,5 @@
 // SyncRoom service worker — offline shell for PWA
-const CACHE = 'syncroom-shell-v13';
+const CACHE = 'syncroom-shell-v14';
 const ASSETS = [
   './',
   './index.html',
