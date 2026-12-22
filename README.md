@@ -20,7 +20,13 @@
 - 🌗 다크 모드 기본 + 라이트 모드 토글, 모바일 하단 탭바 · 데스크톱 사이드바 반응형 레이아웃
 
 <p align="center">
-  <img src="docs/screenshots/mobile-dark.png" alt="SyncRoom 모바일 화면" width="280">
+  <img src="docs/screenshots/mobile-dark.png" alt="SyncRoom 모바일 화면" width="270">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/squad-dark.png" alt="내 AI 스쿼드 화면" width="430">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/api-dark.png" alt="API 키 설정과 무료 API 키 1분 연동 가이드" width="680">
 </p>
 
 ## 무료 API 키 연결 (1분)

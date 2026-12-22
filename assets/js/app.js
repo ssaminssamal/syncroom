@@ -328,7 +328,7 @@ function updateBusyUI() {
   const relayBtn = $('#relayBtn');
   if (relayBtn) relayBtn.disabled = busy;
   if (ta) ta.placeholder = relay ? '릴레이 회의가 진행 중이에요… (중단을 누르면 멈춰요)'
-    : busy ? '팀원이 답하는 중이에요…' : '안건을 적어보세요. @이름으로 팀원을 지목할 수 있어요';
+    : busy ? '팀원이 답하는 중이에요…' : (ta.dataset.placeholder || '안건을 적어보세요 · @이름으로 지목');
   updateComposerState();
   renderRelayBanner();
 }
