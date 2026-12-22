@@ -28,9 +28,9 @@ function keywordsOf(text) {
 
 function excerpt(text = '', n = 26) {
   const lines = String(text).split('\n').map(x => x.trim()).filter(Boolean);
-  if (lines.length > 1 && /^(\*\*|#{1,4}\s|>)/.test(lines[0])) lines.shift();
+  while (lines.length > 1 && /^(\*\*|#{1,4}\s|>)/.test(lines[0])) lines.shift();
   const body = lines.join(' ').replace(/^(\d+[.)]|[-•])\s*/g, '').replace(/\s+/g, ' ').replace(/^-+\s*/, '');
-  const clean = stripMd(body).replace(/[#>*`]/g, '').replace(/^[\s“”"']+/, '').replace(/[\s“”]+$/, '');
+  const clean = stripMd(body).replace(/[#>*`"“”']/g, '').replace(/\s+/g, ' ').trim();
   return clip(clean, n);
 }
 

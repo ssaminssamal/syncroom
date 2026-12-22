@@ -24,6 +24,7 @@ function inline(text, memberNames) {
   // bold, italic
   t = t.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
   t = t.replace(/(^|[\s(])\*([^*\n]+?)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>');
+  t = t.replace(/(^|[\s(])_([^_\n]+?)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
   // @mentions
   if (memberNames && memberNames.length) {
     const names = [...memberNames].sort((a, b) => b.length - a.length).map(escapeReg);
